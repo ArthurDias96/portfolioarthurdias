@@ -13,7 +13,7 @@
     {
       "binding": "DB",
       "database_name": "portfolio",
-      "database_id": "d6f7bf38-2518-4690-9295-f98044f4231b",
+      "database_id": "c4204883-2e14-4b5f-873f-4a991822b7ef",
       "migrations_dir": "migrations"
     }
   ],
