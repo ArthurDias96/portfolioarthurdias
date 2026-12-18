@@ -1,0 +1,85 @@
+---
+/** Índice de artigos/notícias: categorias e tags via URL; busca instantânea no cliente. */
+import PostList from "./PostList.astro";
+import { listPosts, listCategories, splitList, type PostType } from "~/lib/db";
+import { localizePath, useT, type Locale } from "~/i18n";
+
+interface Props { type: PostType; emptyText: string }
+const { type, emptyText } = Astro.props;
+const locale = Astro.locals.locale as Locale;
+const t = useT(locale);
+const category = Astro.url.searchParams.get("category") ?? "";
+const tag = Astro.url.searchParams.get("tag") ?? "";
+const [posts, cats, all] = await Promise.all([
+  listPosts(type, locale, { category: category || undefined, tag: tag || undefined }),
+  listCategories(type),
+  listPosts(type, locale),
+]);
+const used = new Set(all.map((p) => p.category));
+const visibleCats = cats.filter((c) => used.has(c.slug));
+const base = localizePath(type === "news" ? "/news" : "/blog", locale);
+const lead = type === "news" && !category && !tag ? posts.find((p) => p.featured) ?? posts[0] : null;
+const rest = lead ? posts.filter((p) => p.id !== lead.id) : posts;
+---
+{all.length === 0 ? (
+  <p class="pi__empty">{emptyText}</p>
+) : (
+  <div class="pi">
+    <div class="pi__bar">
+      <nav class="pi__cats" aria-label={t("projects.filter.category")}>
+        <a href={base} class:list={{ on: !category && !tag }}>{t("blog.all")}</a>
+        {visibleCats.map((c) => <a href={`${base}?category=${c.slug}`} class:list={{ on: category === c.slug }} rel="nofollow">{locale === "en" ? c.name_en : c.name_pt}</a>)}
+        {tag && <span class="pi__tag">#{tag} <a href={base} aria-label="limpar">×</a></span>}
+      </nav>
+      <label class="pi__search">
+        <span class="sr-only">{t("blog.search")}</span>
+        <input type="search" class="input" placeholder={t("blog.search")} data-post-search />
+      </label>
+    </div>
+
+    {lead && (
+      <a class="lead" href={localizePath(`/news/${lead.slug}`, locale)}>
+        <span class="lead__kicker mono">{t("news.lead")} · {lead.source_name}</span>
+        <span class="lead__title">{lead.title}</span>
+        {lead.excerpt && <span class="lead__ex">{lead.excerpt}</span>}
+      </a>
+    )}
+
+    <div data-post-results>
+      <PostList posts={rest} categories={cats} />
+    </div>
+    <p class="pi__none" data-post-none hidden>{t("blog.noResults")}</p>
+  </div>
+)}
+
+<script>
+  const input = document.querySelector<HTMLInputElement>("[data-post-search]");
+  if (input) {
+    const items = [...document.querySelectorAll<HTMLElement>("[data-post-results] [data-search]")];
+    const none = document.querySelector<HTMLElement>("[data-post-none]")!;
+    const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+    input.addEventListener("input", () => {
+      const q = norm(input.value.trim());
+      let shown = 0;
+      for (const li of items) { const ok = !q || norm(li.dataset.search!).includes(q); li.hidden = !ok; if (ok) shown++; }
+      none.hidden = shown > 0;
+    });
+  }
+</script>
+
+<style>
+  .pi__bar { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--s-5); flex-wrap: wrap; margin-bottom: var(--s-5); }
+  .pi__cats { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; font-size: 0.92rem; }
+  .pi__cats a { color: var(--muted); padding-bottom: 0.15rem; border-bottom: 1.5px solid transparent; }
+  .pi__cats a:hover { color: var(--ink); }
+  .pi__cats a.on { color: var(--ink); border-bottom-color: var(--accent); }
+  .pi__tag { font-family: var(--font-mono); font-size: 0.8rem; color: var(--accent); }
+  .pi__search { width: min(100%, 18rem); }
+  .pi__search .input { font-size: 0.95rem; padding: 0.4rem 0; }
+  .pi__empty, .pi__none { font-family: var(--font-serif); font-style: italic; color: var(--muted); border-top: 1px solid var(--rule); padding-top: var(--s-5); }
+  .lead { display: grid; gap: var(--s-3); padding-block: var(--s-6); border-top: 3px solid var(--ink); margin-bottom: var(--s-5); }
+  .lead__kicker { font-size: 0.72rem; color: var(--signal); text-transform: uppercase; letter-spacing: 0.06em; }
+  .lead__title { font-size: var(--step-4); font-weight: 780; font-stretch: 108%; letter-spacing: -0.04em; line-height: 0.98; max-width: 22ch; transition: color var(--dur) var(--ease); }
+  .lead__ex { font-family: var(--font-serif); font-size: var(--step-1); color: var(--ink-2); max-width: 60ch; }
+  .lead:hover .lead__title { color: var(--accent); }
+</style>

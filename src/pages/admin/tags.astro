@@ -1,0 +1,56 @@
+---
+/** Tags são texto livre nos posts; aqui dá para ver o uso e renomear/mesclar em lote. */
+import Admin from "~/layouts/Admin.astro";
+import { db, splitList } from "~/lib/db";
+
+let flash = "";
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const from = String(form.get("from") ?? "").trim();
+  const to = String(form.get("to") ?? "").trim().slice(0, 40);
+  if (from) {
+    const { results } = await db().prepare("SELECT id, tags FROM posts WHERE (', ' || tags || ',') LIKE ?").bind(`%, ${from},%`).all<{ id: number; tags: string }>();
+    const stmts = results.map((r) => {
+      const next = [...new Set(splitList(r.tags).map((t) => (t === from ? to : t)).filter(Boolean))].join(", ");
+      return db().prepare("UPDATE posts SET tags = ? WHERE id = ?").bind(next, r.id);
+    });
+    if (stmts.length) await db().batch(stmts);
+    flash = to ? `“${from}” → “${to}” em ${stmts.length} posts.` : `“${from}” removida de ${stmts.length} posts.`;
+  }
+}
+
+const { results } = await db().prepare("SELECT type, tags FROM posts WHERE tags != ''").all<{ type: string; tags: string }>();
+const usage = new Map<string, { article: number; news: number }>();
+for (const r of results) for (const t of splitList(r.tags)) {
+  const u = usage.get(t) ?? { article: 0, news: 0 };
+  u[r.type as "article" | "news"]++;
+  usage.set(t, u);
+}
+const tags = [...usage.entries()].sort((a, b) => a[0].localeCompare(b[0], "pt"));
+---
+<Admin title="Tags" section="tags">
+  <header class="adm-head"><div><p class="crumb">painel / organização</p><h1>Tags</h1></div></header>
+  {flash && <p class="adm-note adm-note--ok">{flash}</p>}
+  <p class="help" style="margin-bottom:1.5rem">Para mesclar, renomeie uma tag para o nome de outra. Para remover, deixe o novo nome vazio.</p>
+  {tags.length ? (
+    <table class="adm-table">
+      <thead><tr><th>Tag</th><th>Artigos</th><th>Notícias</th><th>Renomear</th></tr></thead>
+      <tbody>
+        {tags.map(([t, u]) => (
+          <tr>
+            <td><a href={`/blog?tag=${encodeURIComponent(t)}`} target="_blank">{t}</a></td>
+            <td class="mono">{u.article}</td>
+            <td class="mono">{u.news}</td>
+            <td>
+              <form method="post" style="display:flex;gap:.3rem">
+                <input type="hidden" name="from" value={t} />
+                <input class="input" name="to" value={t} style="height:2rem;width:14rem" aria-label={`Novo nome para ${t}`} />
+                <button class="btn btn--line btn--sm" data-confirm="Aplicar em todos os posts com esta tag?">aplicar</button>
+              </form>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  ) : <p class="adm-note adm-note--info">Nenhuma tag em uso. Adicione tags no editor de artigos e notícias.</p>}
+</Admin>

@@ -1,0 +1,64 @@
+---
+/**
+ * Barra de status no rodapé da janela (desktop), como a de um editor de código.
+ * Não é decoração: mostra disponibilidade real (configurável no painel), a hora local
+ * de Arthur, e dá acesso a idioma, tema, terminal e busca.
+ */
+import { useT, localeMeta, otherLocale, type Locale } from "~/i18n";
+import type { SiteSettings } from "~/lib/settings";
+
+interface Props { site: SiteSettings; statusText: string; altHref: string }
+const { site, statusText, altHref } = Astro.props;
+const locale = Astro.locals.locale as Locale;
+const t = useT(locale);
+const other = otherLocale(locale);
+const crumb = "~" + (Astro.locals.basePath === "/" ? "" : Astro.locals.basePath);
+const availability = site.availability ?? "selective";
+---
+<div class="sbar" role="contentinfo" aria-label="Status">
+  <div class="sbar__l">
+    <span class:list={["sbar__status", `is-${availability}`]} title={statusText}>
+      <i aria-hidden="true"></i>{t(`status.${availability}` as any)}
+    </span>
+    <span class="sbar__sep" aria-hidden="true"></span>
+    <span class="sbar__crumb" translate="no">{crumb}</span>
+  </div>
+  <div class="sbar__r">
+    <span class="sbar__time" data-clock data-tz={site.timezone} title={t("status.local")}>--:--</span>
+    <span class="sbar__sep" aria-hidden="true"></span>
+    <span class="sbar__lang">
+      <b>{localeMeta[locale].short}</b>
+      <a href={altHref} data-lang-switch={other} hreflang={localeMeta[other].htmlLang}>{localeMeta[other].short}</a>
+    </span>
+    <span class="sbar__sep" aria-hidden="true"></span>
+    <button type="button" data-theme-toggle data-theme-label>{t("theme.dark")}</button>
+    <span class="sbar__sep" aria-hidden="true"></span>
+    <button type="button" data-terminal-open title="Terminal">&gt;_</button>
+    <span class="sbar__sep" aria-hidden="true"></span>
+    <button type="button" data-palette-open><span data-mod-key>Ctrl</span>+K</button>
+  </div>
+</div>
+
+<style>
+  .sbar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 35;
+    height: var(--statusbar-h);
+    display: none; justify-content: space-between; align-items: center;
+    padding-inline: 0.85rem;
+    background: var(--bg-sunken);
+    border-top: 1px solid var(--rule);
+    font-family: var(--font-mono); font-size: 0.7rem; color: var(--muted);
+  }
+  @media (min-width: 900px) { .sbar { display: flex; } }
+  .sbar__l, .sbar__r { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
+  .sbar__sep { width: 1px; height: 0.8rem; background: var(--rule-strong); }
+  .sbar button, .sbar a { color: var(--muted); font-size: inherit; transition: color var(--dur) var(--ease); }
+  .sbar button:hover, .sbar a:hover { color: var(--ink); }
+  .sbar__crumb { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40vw; }
+  .sbar__status { display: inline-flex; align-items: center; gap: 0.45rem; color: var(--ink-2); }
+  .sbar__status i { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+  .sbar__status.is-open i { background: var(--ok); }
+  .sbar__status.is-selective i { background: var(--signal); }
+  .sbar__lang { display: inline-flex; gap: 0.45rem; }
+  .sbar__lang b { color: var(--ink); font-weight: 500; }
+</style>

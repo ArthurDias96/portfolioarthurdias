@@ -1,0 +1,64 @@
+---
+import { env } from "cloudflare:workers";
+import { useT, type Locale } from "~/i18n";
+import { HONEYPOT } from "~/lib/guard";
+import { INTERESTS } from "~/lib/newsletter";
+
+interface Props { compact?: boolean; id?: string }
+const { compact = false, id = "nl" } = Astro.props;
+const locale = Astro.locals.locale as Locale;
+const t = useT(locale);
+const turnstile = env.TURNSTILE_SITE_KEY;
+const labels: Record<string, string> = {
+  dev: t("nl.interest.dev"), ai: t("nl.interest.ai"), career: t("nl.interest.career"), business: t("nl.interest.business"),
+};
+---
+<form class:list={["nlf", { "nlf--compact": compact }]} method="post" action="/api/newsletter/subscribe" data-ajax-form
+  data-sending={t("nl.sending")} data-error={t("form.error")}>
+  <input type="hidden" name="locale" value={locale} />
+  <div class="hp" aria-hidden="true"><label>Website <input type="text" name={HONEYPOT} tabindex="-1" autocomplete="off" /></label></div>
+
+  <div class="nlf__row">
+    <div class="field">
+      <label for={`${id}-name`}>{t("nl.name.label")}</label>
+      <input class="input" id={`${id}-name`} name="name" type="text" autocomplete="given-name" maxlength="80" />
+    </div>
+    <div class="field">
+      <label for={`${id}-email`}>{t("nl.email.label")}</label>
+      <input class="input" id={`${id}-email`} name="email" type="email" required autocomplete="email" maxlength="200" />
+    </div>
+  </div>
+
+  {!compact && (
+    <fieldset class="nlf__interests">
+      <legend class="label">{t("nl.interests")}</legend>
+      <div>
+        {INTERESTS.map((i) => (
+          <label class="chip-check"><input type="checkbox" name="interests" value={i} checked /><span>{labels[i]}</span></label>
+        ))}
+      </div>
+    </fieldset>
+  )}
+
+  <label class="check">
+    <input type="checkbox" name="consent" value="1" required />
+    <span>{t("nl.consent")}</span>
+  </label>
+
+  {turnstile && <div class="cf-turnstile" data-sitekey={turnstile} data-size="flexible" data-theme="auto"></div>}
+
+  <div class="nlf__submit">
+    <button type="submit" class="btn btn--solid">{t("nl.submit")}</button>
+    <p class="form-msg" data-form-msg role="status" aria-live="polite"></p>
+  </div>
+</form>
+{turnstile && <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>}
+
+<style>
+  .nlf { display: grid; gap: var(--s-5); }
+  .nlf__row { display: grid; grid-template-columns: 1fr 1.4fr; gap: var(--s-5); }
+  @media (max-width: 600px) { .nlf__row { grid-template-columns: 1fr; } }
+  .nlf__interests { border: 0; padding: 0; display: grid; gap: 0.6rem; }
+  .nlf__interests > div { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+  .nlf__submit { display: flex; align-items: center; gap: var(--s-4); flex-wrap: wrap; }
+</style>

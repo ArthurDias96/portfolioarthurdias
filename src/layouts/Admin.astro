@@ -1,0 +1,101 @@
+---
+/**
+ * Layout do painel. Mesmo sistema visual do site (réguas, mono para metadados),
+ * mais denso: é uma ferramenta de trabalho, não uma vitrine.
+ */
+import "@fontsource-variable/archivo/wdth.css";
+import "@fontsource-variable/source-serif-4/opsz.css";
+import "@fontsource/ibm-plex-mono/400.css";
+import "@fontsource/ibm-plex-mono/500.css";
+import "~/styles/global.css";
+import "~/styles/prose.css";
+import "~/styles/admin.css";
+import { db } from "~/lib/db";
+
+interface Props { title: string; section?: string; wide?: boolean }
+const { title, section = "", wide = false } = Astro.props;
+
+const bare = Astro.url.pathname === "/admin/login";
+let counts = { messages: 0, inbox: 0 };
+if (!bare) {
+  try {
+    const r = await db().prepare(`SELECT (SELECT COUNT(*) FROM messages WHERE is_read = 0) AS messages,
+      (SELECT COUNT(*) FROM news_inbox WHERE status = 'new') AS inbox`).first<typeof counts>();
+    if (r) counts = r;
+  } catch {}
+}
+
+const NAV: { group: string; items: { href: string; label: string; key: string; badge?: number }[] }[] = [
+  { group: "Visão geral", items: [{ href: "/admin", label: "Painel", key: "dashboard" }] },
+  { group: "Conteúdo", items: [
+    { href: "/admin/c/articles", label: "Artigos", key: "articles" },
+    { href: "/admin/c/news", label: "Notícias", key: "news" },
+    { href: "/admin/news-inbox", label: "Curadoria de notícias", key: "news-inbox", badge: counts.inbox },
+    { href: "/admin/c/projects", label: "Projetos", key: "projects" },
+    { href: "/admin/c/lab", label: "Lab", key: "lab" },
+    { href: "/admin/c/experiences", label: "Experiências", key: "experiences" },
+    { href: "/admin/c/milestones", label: "Marcos", key: "milestones" },
+    { href: "/admin/c/now", label: "Agora", key: "now" },
+  ] },
+  { group: "Organização", items: [
+    { href: "/admin/c/categories", label: "Categorias", key: "categories" },
+    { href: "/admin/tags", label: "Tags", key: "tags" },
+    { href: "/admin/media", label: "Mídia", key: "media" },
+    { href: "/admin/translations", label: "Traduções", key: "translations" },
+  ] },
+  { group: "Newsletter", items: [
+    { href: "/admin/c/campaigns", label: "Campanhas", key: "campaigns" },
+    { href: "/admin/subscribers", label: "Inscritos", key: "subscribers" },
+  ] },
+  { group: "Site", items: [
+    { href: "/admin/messages", label: "Mensagens", key: "messages", badge: counts.messages },
+    { href: "/admin/settings", label: "Configurações", key: "settings" },
+    { href: "/admin/c/sources", label: "Fontes RSS", key: "sources" },
+  ] },
+];
+---
+<!doctype html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>{title} · Painel</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <script is:inline>
+    try { var t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+    document.documentElement.classList.add("js");
+  </script>
+</head>
+<body class="admin">
+  {bare ? <slot /> : (
+    <div class="adm">
+      <aside class="adm__side">
+        <a class="adm__brand" href="/admin"><span class="adm__mark">AD</span> painel</a>
+        <nav>
+          {NAV.map((g) => (
+            <div class="adm__group">
+              <p class="adm__gh">{g.group}</p>
+              {g.items.map((i) => (
+                <a href={i.href} aria-current={section === i.key ? "page" : undefined}>
+                  {i.label}{i.badge ? <span class="adm__badge">{i.badge}</span> : null}
+                </a>
+              ))}
+            </div>
+          ))}
+        </nav>
+        <div class="adm__foot">
+          <a href="/" target="_blank" rel="noopener">Ver o site ↗</a>
+          <form method="post" action="/admin/logout"><button type="submit">Sair</button></form>
+        </div>
+      </aside>
+      <main class:list={["adm__main", { "adm__main--wide": wide }]}>
+        <slot />
+      </main>
+    </div>
+  )}
+  <script>
+    import "~/scripts/admin.ts";
+  </script>
+</body>
+</html>

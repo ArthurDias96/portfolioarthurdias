@@ -1,0 +1,67 @@
+---
+import Icon from "./Icon.astro";
+import { NAV } from "~/lib/nav";
+import { localizePath, useT, type Locale } from "~/i18n";
+import type { SiteSettings } from "~/lib/settings";
+
+interface Props { site: SiteSettings }
+const { site } = Astro.props;
+const locale = Astro.locals.locale as Locale;
+const t = useT(locale);
+const year = new Date().getFullYear();
+---
+<footer class="ftr">
+  <div class="page">
+    <div class="ftr__grid">
+      <div class="ftr__sign">
+        <p class="ftr__name">Arthur Dias</p>
+        <p class="ftr__line">{locale === "en" ? "Software, products and the occasional strong opinion." : "Software, produtos e uma opinião forte de vez em quando."}</p>
+      </div>
+      <nav aria-label={t("footer.site")}>
+        <p class="rail">{t("footer.site")}</p>
+        <ul>
+          {NAV.slice(1).map((n) => <li><a class="ftr__a" href={localizePath(n.path, locale)}>{t(n.key)}</a></li>)}
+        </ul>
+      </nav>
+      <div>
+        <p class="rail">{t("footer.elsewhere")}</p>
+        <ul>
+          {site.github && <li><a class="ftr__a" href={site.github} rel="me noopener" target="_blank"><Icon name="github" size={15} /> GitHub</a></li>}
+          {site.linkedin && <li><a class="ftr__a" href={site.linkedin} rel="me noopener" target="_blank"><Icon name="linkedin" size={15} /> LinkedIn</a></li>}
+          {site.email && <li><a class="ftr__a" href={`mailto:${site.email}`}><Icon name="mail" size={15} /> E-mail</a></li>}
+        </ul>
+        <p class="rail" style="margin-top:1.5rem">{t("footer.feeds")}</p>
+        <ul>
+          <li><a class="ftr__a" href={`/rss.xml${locale === "en" ? "?lang=en" : ""}`}><Icon name="rss" size={15} /> Blog</a></li>
+          <li><a class="ftr__a" href={`/rss.xml?type=news${locale === "en" ? "&lang=en" : ""}`}><Icon name="rss" size={15} /> Tech News</a></li>
+        </ul>
+      </div>
+      <div>
+        <p class="rail">{t("footer.colophon")}</p>
+        <p class="ftr__colophon">{t("footer.colophon.body")}</p>
+        <p class="ftr__colophon"><a class="link" href="https://github.com/ArthurDias96/portfolioarthurdias" target="_blank" rel="noopener">{t("footer.source")}</a> · <button type="button" class="link" data-terminal-open>{t("footer.terminal")}</button></p>
+      </div>
+    </div>
+    <div class="ftr__base">
+      <span>© {year} Arthur Dias</span>
+      <span class="ftr__coords" aria-hidden="true">v{year}.{String(new Date().getMonth() + 1).padStart(2, "0")}</span>
+    </div>
+  </div>
+</footer>
+
+<style>
+  .ftr { border-top: 1px solid var(--rule); margin-top: var(--s-8); padding-top: var(--s-7); color: var(--ink-2); }
+  .ftr__grid { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1.3fr; gap: var(--s-6); padding-bottom: var(--s-7); }
+  @media (max-width: 900px) { .ftr__grid { grid-template-columns: 1fr 1fr; } .ftr__sign { grid-column: 1 / -1; } }
+  .ftr ul { list-style: none; padding: 0; margin-top: 0.75rem; display: grid; gap: 0.35rem; }
+  .ftr__a { display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.93rem; transition: color var(--dur) var(--ease); }
+  .ftr__a:hover { color: var(--accent); }
+  .ftr__name { font-size: var(--step-2); font-weight: 780; font-stretch: 115%; letter-spacing: -0.035em; color: var(--ink); line-height: 1; }
+  .ftr__line { font-family: var(--font-serif); font-style: italic; margin-top: 0.75rem; max-width: 26ch; color: var(--muted); font-size: 1.05rem; }
+  .ftr__colophon { font-size: 0.88rem; color: var(--muted); margin-top: 0.75rem; max-width: 34ch; }
+  .ftr__colophon button { font-size: inherit; color: var(--ink); }
+  .ftr__base {
+    display: flex; justify-content: space-between; border-top: 1px solid var(--rule);
+    padding-block: 1rem 1.4rem; font-family: var(--font-mono); font-size: 0.72rem; color: var(--faint);
+  }
+</style>

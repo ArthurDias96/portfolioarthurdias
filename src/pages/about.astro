@@ -1,0 +1,143 @@
+---
+import { Image } from "astro:assets";
+import Base from "~/layouts/Base.astro";
+import PageHead from "~/components/PageHead.astro";
+import portrait from "~/assets/arthur-portrait.jpg";
+import earlier from "~/assets/arthur-earlier.jpg";
+import { getSite, getProfile } from "~/lib/settings";
+import { listMilestones } from "~/lib/db";
+import { md } from "~/lib/markdown";
+import { localizePath, useT, type Locale } from "~/i18n";
+
+const locale = Astro.locals.locale as Locale;
+const t = useT(locale);
+const [site, profile, milestones] = await Promise.all([getSite(), getProfile(locale), listMilestones(locale)]);
+const start = Number(site.career_start_year || 2015);
+const end = new Date().getFullYear();
+const years = Array.from({ length: end - start + 1 }, (_, i) => start + i);
+const byYear = new Map<number, string>();
+for (const m of milestones) { const y = Number(m.year); if (y && !byYear.has(y)) byYear.set(y, `ms-${m.id}`); }
+const en = locale === "en";
+---
+<Base title={t("about.title")} description={t("about.lede")} type="profile">
+  <PageHead title={t("about.title")} lede={t("about.lede")} note="Arthur Dias" noteSub={en ? "about" : "sobre"} />
+
+  <section class="page ruled story">
+    <aside class="rail story__rail">
+      <figure class="story__fig crop">
+        <Image src={portrait} alt={en ? "Portrait of Arthur Dias" : "Retrato de Arthur Dias"} widths={[240, 400]} sizes="180px" />
+      </figure>
+      <dl class="facts">
+        <div><dt>{en ? "first line of code" : "primeira linha de código"}</dt><dd>{start}, Delphi</dd></div>
+        <div><dt>{en ? "e-commerce since" : "e-commerce desde"}</dt><dd>2022</dd></div>
+        <div><dt>{en ? "founder" : "fundador"}</dt><dd>{site.company_name}</dd></div>
+      </dl>
+    </aside>
+    <div class="prose story__text" set:html={md(profile.about_md)} />
+  </section>
+
+  {milestones.length > 0 && (
+    <section class="page ruled" aria-labelledby="traj-h">
+      <div class="rail"><b id="traj-h">{t("about.trajectory")}</b><span>{start}–{end}</span></div>
+      <div>
+        <!-- Régua de anos: cada ano é um traço; anos com marco são clicáveis -->
+        <nav class="ruler" aria-label={t("about.trajectory")}>
+          {years.map((y) => {
+            const target = byYear.get(y);
+            return target
+              ? <a class="ruler__y has" href={`#${target}`}><span>{y}</span></a>
+              : <span class="ruler__y"><span>{y}</span></span>;
+          })}
+        </nav>
+
+        <ol class="ms">
+          {milestones.map((m, i) => (
+            <li class="ms__item reveal" id={`ms-${m.id}`}>
+              <span class="ms__year">{m.year || "—"}</span>
+              <div class="ms__body">
+                <h3 class="ms__title">{m.title}</h3>
+                <div class="ms__text" set:html={md(m.body_md)} />
+                {i === 0 && (
+                  <figure class="ms__photo">
+                    <Image src={earlier} alt={en ? "Arthur some years earlier, mirror selfie" : "Arthur alguns anos antes, selfie no espelho"} widths={[200, 320]} sizes="160px" />
+                    <figcaption class="mono">fig. 2 — {en ? "a few years back" : "alguns anos antes"}</figcaption>
+                  </figure>
+                )}
+              </div>
+            </li>
+          ))}
+          <li class="ms__item ms__item--now">
+            <span class="ms__year">{end}</span>
+            <div class="ms__body">
+              <h3 class="ms__title">{en ? "Today" : "Hoje"}</h3>
+              <p class="ms__text">{profile.roles}. <a class="link" href={localizePath("/now", locale)}>{en ? "What I am doing now" : "O que estou fazendo agora"} →</a></p>
+            </div>
+          </li>
+        </ol>
+      </div>
+    </section>
+  )}
+
+  {profile.future_md && (
+    <section class="page ruled">
+      <div class="rail"><b>{t("about.future")}</b></div>
+      <div class="prose" set:html={md(profile.future_md)} />
+    </section>
+  )}
+
+  <section class="page ruled ruled--tight">
+    <div class="rail"><b>{en ? "Next" : "Próximo"}</b></div>
+    <div class="next">
+      <a class="next__a" href={localizePath("/experience", locale)}><span class="mono muted">01</span>{t("nav.experience")} <span class="arr">→</span></a>
+      <a class="next__a" href={localizePath("/projects", locale)}><span class="mono muted">02</span>{t("nav.projects")} <span class="arr">→</span></a>
+      <a class="next__a" href={localizePath("/contact", locale)}><span class="mono muted">03</span>{t("nav.contact")} <span class="arr">→</span></a>
+    </div>
+  </section>
+</Base>
+
+<style>
+  .story__rail { text-transform: none; letter-spacing: 0; }
+  .story__fig { width: 100%; max-width: 180px; margin-bottom: var(--s-6); }
+  .story__fig :global(img) { aspect-ratio: 4/5; object-fit: cover; filter: saturate(0.7); }
+  .facts { display: grid; gap: var(--s-4); }
+  .facts dt { text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.66rem; color: var(--faint); }
+  .facts dd { color: var(--ink); font-size: 0.8rem; margin-top: 0.15rem; }
+  .story__text > :global(p:first-child) { font-size: 1.22em; line-height: 1.55; }
+  @media (max-width: 860px) {
+    .story__rail { display: flex; gap: var(--s-5); align-items: flex-start; }
+    .story__fig { max-width: 120px; margin: 0; flex: none; }
+  }
+
+  .ruler {
+    display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
+    border-bottom: 1px solid var(--rule-strong); margin-bottom: var(--s-6);
+    font-family: var(--font-mono); font-size: 0.68rem; color: var(--faint);
+  }
+  .ruler__y { position: relative; height: 3rem; display: flex; align-items: flex-start; padding-left: 0.3rem; }
+  .ruler__y::before { content: ""; position: absolute; left: 0; bottom: 0; width: 1px; height: 0.9rem; background: var(--rule-strong); }
+  .ruler__y::after { content: ""; position: absolute; left: 50%; bottom: 0; width: 1px; height: 0.4rem; background: var(--rule); }
+  .ruler__y.has { color: var(--ink); }
+  .ruler__y.has::before { height: 1.6rem; width: 2px; background: var(--signal); }
+  .ruler__y.has:hover { color: var(--accent); }
+  .ruler__y.has:hover::before { background: var(--accent); }
+  @media (max-width: 700px) { .ruler__y span { writing-mode: vertical-rl; transform: rotate(180deg); } .ruler__y { height: 3.4rem; } }
+
+  .ms { list-style: none; padding: 0; }
+  .ms__item { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: var(--s-5); padding-block: var(--s-5); border-top: 1px solid var(--rule); scroll-margin-top: 6rem; }
+  .ms__item:target .ms__title { color: var(--accent); }
+  .ms__year { font-size: var(--step-2); font-weight: 760; font-stretch: 112%; letter-spacing: -0.03em; line-height: 1; color: var(--ink-2); }
+  .ms__title { font-size: var(--step-1); font-weight: 680; letter-spacing: -0.015em; }
+  .ms__text { margin-top: 0.4rem; color: var(--ink-2); max-width: 60ch; }
+  .ms__item--now .ms__year { color: var(--signal); }
+  .ms__photo { margin-top: var(--s-4); width: 160px; }
+  .ms__photo :global(img) { filter: grayscale(1) contrast(1.05); border: 1px solid var(--rule); }
+  .ms__photo figcaption { font-size: 0.66rem; color: var(--muted); margin-top: 0.4rem; }
+  @media (max-width: 600px) { .ms__item { grid-template-columns: 1fr; gap: 0.4rem; } }
+
+  .next { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--rule); }
+  .next__a { display: flex; gap: 0.8rem; align-items: baseline; padding: var(--s-5) var(--s-4) var(--s-5) 0; font-size: var(--step-1); font-weight: 650; border-bottom: 1px solid var(--rule); }
+  .next__a .arr { margin-left: auto; color: var(--faint); transition: transform var(--dur) var(--ease); }
+  .next__a:hover { color: var(--accent); }
+  .next__a:hover .arr { transform: translateX(3px); color: var(--accent); }
+  @media (max-width: 700px) { .next { grid-template-columns: 1fr; } }
+</style>

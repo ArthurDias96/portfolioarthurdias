@@ -1,0 +1,293 @@
+---
+import { Image } from "astro:assets";
+import Base from "~/layouts/Base.astro";
+import Icon from "~/components/Icon.astro";
+import DimensionLine from "~/components/DimensionLine.astro";
+import ProjectRow from "~/components/ProjectRow.astro";
+import PostList from "~/components/PostList.astro";
+import NewsletterForm from "~/components/NewsletterForm.astro";
+import portrait from "~/assets/arthur-portrait.jpg";
+import { getSite, getProfile, getStack } from "~/lib/settings";
+import { listExperiences, listProjects, listBuilding, latestPosts, listNow, listCategories, listPublicIssues } from "~/lib/db";
+import { getGithubActivity } from "~/lib/github";
+import { md, plainText } from "~/lib/markdown";
+import { localizePath, useT, formatDate, type Locale } from "~/i18n";
+
+const locale = Astro.locals.locale as Locale;
+const t = useT(locale);
+const L = (p: string) => localizePath(p, locale);
+
+const [site, profile, stack, experiences, featured, building, articles, news, nowEntries, cats, issues, github] = await Promise.all([
+  getSite(), getProfile(locale), getStack(), listExperiences(locale), listProjects("case", locale, { featured: true, limit: 4 }),
+  listBuilding(locale, 3), latestPosts("article", locale, 4), latestPosts("news", locale, 5), listNow(locale, 1),
+  listCategories("article"), listPublicIssues(1), getGithubActivity(4),
+]);
+
+const year = new Date().getFullYear();
+const span = year - Number(site.career_start_year || 2015);
+const now = nowEntries[0];
+const nowHtml = now ? md(now.body_md) : "";
+const yearsOf = (e: { start_date: string; end_date: string }) =>
+  `${e.start_date.slice(0, 4)}${e.end_date && e.end_date.slice(0, 4) !== e.start_date.slice(0, 4) ? "–" + e.end_date.slice(2, 4) : !e.end_date ? "–" : ""}`;
+const ghVerb: Record<string, string> = locale === "en"
+  ? { push: "pushed to", create: "created", release: "released", "pr-opened": "opened PR in", "pr-closed": "closed PR in" }
+  : { push: "push em", create: "criou", release: "release em", "pr-opened": "abriu PR em", "pr-closed": "fechou PR em" };
+const ghUser = site.github.replace(/\/$/, "").split("/").pop();
+---
+<Base type="profile">
+  <!-- 1. Abertura ---------------------------------------------------------- -->
+  <section class="hero page" aria-labelledby="hero-name">
+    <div class="hero__text">
+      <DimensionLine from={site.career_start_year} to={year} label={`${span} ${profile.span_label}`} class="hero__dim" />
+      <h1 id="hero-name" class="display hero__name"><span>Arthur</span><span>Dias<span class="hero__dot">.</span></span></h1>
+      <p class="hero__roles">{profile.roles}</p>
+      <p class="hero__intro">{profile.intro}</p>
+      <div class="hero__actions">
+        <a class="btn btn--solid" href={L("/projects")}>{t("hero.cta.projects")} <Icon name="arrow-right" size={16} /></a>
+        <a class="btn btn--line" href={L("/contact")}>{t("hero.cta.contact")}</a>
+        <span class="hero__links">
+          {site.github && <a href={site.github} target="_blank" rel="me noopener" aria-label="GitHub"><Icon name="github" size={19} /></a>}
+          {site.linkedin && <a href={site.linkedin} target="_blank" rel="me noopener" aria-label="LinkedIn"><Icon name="linkedin" size={19} /></a>}
+          {site.resume_url && <a href={site.resume_url} download class="hero__resume"><Icon name="download" size={16} /> {t("hero.cta.resume")}</a>}
+        </span>
+      </div>
+    </div>
+
+    <figure class="hero__fig">
+      <div class="crop hero__frame">
+        <Image src={portrait} alt={locale === "en" ? "Arthur Dias, portrait outdoors with leaves behind him" : "Arthur Dias, retrato ao ar livre com folhagem ao fundo"}
+          widths={[420, 640, 900]} sizes="(max-width: 860px) 70vw, 380px" loading="eager" fetchpriority="high" class="hero__img" />
+      </div>
+      <figcaption class="hero__cap">
+        <span class="mono">{t("hero.fig")}</span>
+        <span class:list={["tag", site.availability === "open" ? "tag--ok" : site.availability === "selective" ? "tag--live" : ""]}>{profile.status}</span>
+      </figcaption>
+    </figure>
+  </section>
+
+  <!-- 2. Primeira página: um jornal de uma pessoa só ---------------------------- -->
+  <section class="page front" aria-labelledby="front-h">
+    <header class="front__mast">
+      <h2 id="front-h" class="front__title">{t("home.front")}</h2>
+      <span class="mono muted">{t("home.front.edition")} {formatDate(new Date().toISOString(), locale, { day: "2-digit", month: "long", year: "numeric" })}</span>
+    </header>
+
+    <div class="front__grid">
+      <article class="cell cell--exp reveal">
+        <h3 class="cell__h">{t("home.experience")}</h3>
+        <ol class="exp-mini">
+          {experiences.slice(0, 4).map((e) => (
+            <li>
+              <span class="mono exp-mini__y">{yearsOf(e)}</span>
+              <span><b>{e.company}</b><br /><span class="muted">{e.role}</span></span>
+            </li>
+          ))}
+        </ol>
+        <a class="arrow-link cell__more" href={L("/experience")}>{t("home.experience.more")} <span class="arr">→</span></a>
+      </article>
+
+      {now && (
+        <article class="cell cell--now reveal">
+          <h3 class="cell__h"><span class="tag tag--live">{t("home.now")}</span></h3>
+          <div class="now-mini prose" set:html={nowHtml} />
+          <p class="cell__foot mono">{t("home.now.updated")} {formatDate(now.created_at, locale)} · <a class="link" href={L("/now")}>/now</a></p>
+        </article>
+      )}
+
+      <article class="cell cell--company reveal">
+        <h3 class="cell__h">{t("home.company")}</h3>
+        <p class="company__name">{site.company_name}</p>
+        <div class="company__body" set:html={md(profile.company_md)} />
+        {site.company_url && <a class="arrow-link cell__more" href={site.company_url} target="_blank" rel="noopener">{site.company_url.replace(/^https?:\/\//, "")} <span class="arr">↗</span></a>}
+      </article>
+
+      <article class="cell cell--stack reveal">
+        <h3 class="cell__h">{t("home.stack")}</h3>
+        <dl class="stack-mini">
+          {stack.groups.map((g) => (
+            <div>
+              <dt class="mono">{t(`stack.${g.key}` as any)}</dt>
+              <dd>{g.items.join(", ")}</dd>
+            </div>
+          ))}
+        </dl>
+        <a class="arrow-link cell__more" href={L("/uses")}>{t("nav.uses")} <span class="arr">→</span></a>
+      </article>
+
+      {building.length > 0 && (
+        <article class="cell cell--building reveal">
+          <h3 class="cell__h">{t("home.building")}</h3>
+          <ul class="building">
+            {building.map((p) => <li><a href={L(`/${p.kind === "lab" ? "lab" : "projects"}/${p.slug}`)}><b>{p.title}</b><span class="muted">{p.summary}</span></a></li>)}
+          </ul>
+        </article>
+      )}
+
+      <article class="cell cell--gh reveal">
+        <h3 class="cell__h">{t("home.github")}</h3>
+        {github.length ? (
+          <ul class="gh">
+            {github.map((g) => (
+              <li>
+                <span class="mono muted">{formatDate(g.at, locale, { year: undefined })}</span>
+                <span>{ghVerb[g.kind] ?? g.kind} <a class="link" href={g.url} target="_blank" rel="noopener">{g.repo.replace(`${ghUser}/`, "")}</a>{g.detail && <span class="gh__d">{g.detail}</span>}</span>
+              </li>
+            ))}
+          </ul>
+        ) : <p class="muted">{t("home.github.empty")}</p>}
+        {site.github && <a class="arrow-link cell__more" href={site.github} target="_blank" rel="me noopener">github.com/{ghUser} <span class="arr">↗</span></a>}
+      </article>
+    </div>
+  </section>
+
+  <!-- 3. Projetos ------------------------------------------------------------ -->
+  {featured.length > 0 && (
+    <section class="page ruled" aria-labelledby="feat-h">
+      <div class="rail"><b id="feat-h">{t("home.featured")}</b><a href={L("/projects")}>{t("home.allProjects")} →</a></div>
+      <ol class="index-list">
+        {featured.map((p, i) => <ProjectRow project={p} n={i + 1} />)}
+      </ol>
+    </section>
+  )}
+
+  <!-- 4. Publicado recentemente ---------------------------------------------- -->
+  <section class="page ruled" aria-labelledby="latest-h">
+    <div class="rail"><b id="latest-h">{t("home.latest")}</b></div>
+    <div class="latest">
+      <div>
+        <h3 class="latest__h"><a href={L("/blog")}>{t("home.writing")} <span class="arr">→</span></a></h3>
+        <PostList posts={articles} categories={cats} variant="compact" empty={t("blog.empty")} />
+      </div>
+      <div>
+        <h3 class="latest__h"><a href={L("/news")}>{t("home.news")} <span class="arr">→</span></a></h3>
+        <PostList posts={news} variant="compact" empty={t("news.empty")} />
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. Newsletter: o expediente ------------------------------------------------ -->
+  <section class="page" aria-labelledby="nl-h">
+    <div class="mast">
+      <div class="mast__head">
+        <p class="mono muted">{t("nl.title")} · {issues.length ? `Nº ${issues[0].id}` : "Nº 0"}</p>
+        <h2 id="nl-h" class="mast__title">Arthur's Tech Brief</h2>
+        <p class="mast__pitch">{t("nl.pitch")}</p>
+        <a class="arrow-link" href={L("/newsletter")}>{t("nl.archive")} <span class="arr">→</span></a>
+      </div>
+      <div class="mast__form"><NewsletterForm id="home-nl" /></div>
+    </div>
+  </section>
+</Base>
+
+<style>
+  /* Abertura */
+  .hero {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 380px); gap: var(--s-8);
+    padding-top: clamp(2.5rem, 6vw, 5.5rem); padding-bottom: var(--s-8); align-items: end;
+  }
+  .hero__dim { max-width: 640px; margin-bottom: var(--s-6); }
+  .hero__name { display: grid; margin-left: -0.05em; }
+  .hero__name > span:last-child { padding-left: 0.62em; } /* recuo assimétrico: a segunda linha empurrada */
+  .hero__dot { color: var(--signal); }
+  .hero__roles {
+    margin-top: var(--s-6); font-size: var(--step-1); font-weight: 600; font-stretch: 105%; letter-spacing: -0.01em;
+  }
+  .hero__intro { margin-top: var(--s-4); font-family: var(--font-serif); font-size: var(--step-1); line-height: 1.55; color: var(--ink-2); max-width: 52ch; }
+  .hero__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-top: var(--s-6); }
+  .hero__links { display: inline-flex; align-items: center; gap: 0.2rem; margin-left: 0.6rem; }
+  .hero__links a { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.45rem; color: var(--ink-2); transition: color var(--dur) var(--ease); }
+  .hero__links a:hover { color: var(--accent); }
+  .hero__resume { font-size: 0.88rem; font-weight: 560; }
+
+  .hero__fig { align-self: stretch; display: flex; flex-direction: column; justify-content: flex-end; }
+  .hero__frame { overflow: visible; }
+  .hero__img {
+    width: 100%; aspect-ratio: 4 / 5; object-fit: cover; object-position: 50% 28%;
+    filter: saturate(0.72) contrast(1.03);
+    transition: filter 700ms var(--ease);
+  }
+  .hero__fig:hover .hero__img { filter: none; }
+  .hero__cap { display: flex; justify-content: space-between; gap: 1rem; margin-top: 0.85rem; font-size: 0.72rem; color: var(--muted); flex-wrap: wrap; }
+  @media (max-width: 860px) {
+    .hero { grid-template-columns: 1fr; gap: var(--s-6); }
+    .hero__fig { order: -1; max-width: 300px; }
+    .hero__name > span:last-child { padding-left: 0.4em; }
+  }
+
+  /* Primeira página */
+  .front { padding-block: var(--s-6) var(--s-7); }
+  .front__mast {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap;
+    border-top: 3px solid var(--ink); border-bottom: 1px solid var(--rule); padding-block: 0.7rem;
+  }
+  .front__title { font-family: var(--font-serif); font-weight: 700; font-size: var(--step-2); letter-spacing: -0.02em; font-stretch: normal; }
+  .front__mast .mono { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; }
+
+  /* Grade com réguas verticais, larguras diferentes por linha */
+  .front__grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); border-bottom: 1px solid var(--rule); }
+  .cell { padding: var(--s-5) var(--s-5) var(--s-6); border-top: 1px solid var(--rule); border-left: 1px solid var(--rule); display: flex; flex-direction: column; gap: var(--s-4); min-width: 0; }
+  .cell--exp { grid-column: span 5; border-left: 0; padding-left: 0; }
+  .cell--now { grid-column: span 4; }
+  .cell--company { grid-column: span 3; }
+  .cell--stack { grid-column: span 7; border-left: 0; padding-left: 0; }
+  .cell--building { grid-column: span 5; }
+  .cell--gh { grid-column: span 5; }
+  .cell--building + .cell--gh { grid-column: span 12; border-left: 0; padding-left: 0; }
+  @media (max-width: 1000px) {
+    .cell { grid-column: span 6 !important; }
+    .cell:nth-child(odd) { border-left: 0; padding-left: 0; }
+    .cell:nth-child(even) { border-left: 1px solid var(--rule); padding-left: var(--s-5); }
+  }
+  @media (max-width: 640px) {
+    .cell { grid-column: 1 / -1 !important; border-left: 0 !important; padding-left: 0 !important; padding-right: 0; }
+  }
+  .cell__h { font-family: var(--font-mono); font-size: 0.7rem; font-weight: 500; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+  .cell__more { margin-top: auto; font-size: 0.9rem; }
+  .cell__foot { margin-top: auto; font-size: 0.7rem; color: var(--faint); }
+
+  .exp-mini { list-style: none; padding: 0; display: grid; gap: 0.85rem; }
+  .exp-mini li { display: grid; grid-template-columns: 4.2rem 1fr; gap: 0.75rem; line-height: 1.35; }
+  .exp-mini b { font-weight: 640; }
+  .exp-mini__y { color: var(--muted); font-size: 0.74rem; padding-top: 0.15rem; }
+
+  .now-mini { font-family: var(--font-sans); font-size: 0.96rem; line-height: 1.55; max-width: none; }
+  .now-mini :global(h2) { font-size: 0.7rem; font-family: var(--font-mono); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 500; margin-top: 1.1em; }
+  .now-mini :global(h2:first-child) { margin-top: 0; }
+  .now-mini :global(.anchor) { display: none; }
+  .now-mini :global(ul) { padding-left: 1.1em; }
+
+  .company__name { font-size: var(--step-2); font-weight: 760; font-stretch: 112%; letter-spacing: -0.03em; line-height: 1; }
+  .company__body { color: var(--ink-2); font-size: 0.96rem; }
+
+  .stack-mini { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4) var(--s-6); }
+  .stack-mini dt { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+  .stack-mini dd { margin-top: 0.2rem; font-size: 0.98rem; }
+  @media (max-width: 500px) { .stack-mini { grid-template-columns: 1fr; } }
+
+  .building { list-style: none; padding: 0; display: grid; gap: 0.75rem; }
+  .building a { display: grid; gap: 0.15rem; }
+  .building a:hover b { color: var(--accent); }
+
+  .gh { list-style: none; padding: 0; display: grid; gap: 0.6rem; font-size: 0.94rem; }
+  .gh li { display: grid; grid-template-columns: 4.5rem 1fr; gap: 0.75rem; }
+  .gh .mono { font-size: 0.72rem; padding-top: 0.15rem; }
+  .gh__d { display: block; color: var(--muted); font-size: 0.86rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* Publicado recentemente */
+  .latest { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-7); }
+  @media (max-width: 900px) { .latest { grid-template-columns: 1fr; } }
+  .latest__h { font-size: var(--step-2); font-weight: 720; font-stretch: 108%; letter-spacing: -0.025em; margin-bottom: var(--s-4); }
+  .latest__h a:hover { color: var(--accent); }
+  .latest__h .arr { font-weight: 400; color: var(--faint); }
+
+  /* Newsletter */
+  .mast {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: var(--s-8);
+    border-top: 3px solid var(--ink); padding-block: var(--s-6) var(--s-7);
+  }
+  @media (max-width: 900px) { .mast { grid-template-columns: 1fr; gap: var(--s-6); } }
+  .mast__head { display: grid; gap: var(--s-4); align-content: start; }
+  .mast__head .mono { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; }
+  .mast__title { font-family: var(--font-serif); font-size: var(--step-4); font-weight: 700; letter-spacing: -0.035em; line-height: 0.95; font-stretch: normal; }
+  .mast__pitch { font-family: var(--font-serif); font-size: var(--step-1); color: var(--ink-2); max-width: 40ch; line-height: 1.5; }
+</style>

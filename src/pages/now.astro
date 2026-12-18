@@ -1,0 +1,45 @@
+---
+import Base from "~/layouts/Base.astro";
+import PageHead from "~/components/PageHead.astro";
+import { listNow } from "~/lib/db";
+import { md } from "~/lib/markdown";
+import { formatDate, useT, type Locale } from "~/i18n";
+
+const locale = Astro.locals.locale as Locale;
+const t = useT(locale);
+const [current, ...history] = await listNow(locale, 12);
+---
+<Base title={t("now.title")} description={t("now.lede")}>
+  <PageHead title={t("now.title")} lede={t("now.lede")} note={current ? t("now.updated") : undefined} noteSub={current ? formatDate(current.created_at, locale, { day: "2-digit", month: "long", year: "numeric" }) : undefined} />
+
+  {current && (
+    <section class="page ruled">
+      <div class="rail"><b class="live"><span class="tag tag--live">{formatDate(current.created_at, locale)}</span></b></div>
+      <div class="prose now" set:html={md(current.body_md)} />
+    </section>
+  )}
+
+  {history.length > 0 && (
+    <section class="page ruled">
+      <div class="rail"><b>{t("now.history")}</b></div>
+      <div class="hist">
+        {history.map((h) => (
+          <details class="hist__item">
+            <summary><span class="mono">{formatDate(h.created_at, locale)}</span></summary>
+            <div class="prose" set:html={md(h.body_md)} />
+          </details>
+        ))}
+      </div>
+    </section>
+  )}
+</Base>
+
+<style>
+  .now :global(h2) { font-family: var(--font-mono); font-size: 0.72rem; font-weight: 500; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+  .now :global(h2 .anchor) { display: none; }
+  .hist__item { border-top: 1px solid var(--rule); padding-block: var(--s-4); }
+  .hist__item summary { cursor: pointer; color: var(--ink-2); list-style: none; }
+  .hist__item summary::before { content: "+ "; font-family: var(--font-mono); color: var(--faint); }
+  .hist__item[open] summary::before { content: "– "; }
+  .hist__item .prose { margin-top: var(--s-4); font-size: 1rem; }
+</style>

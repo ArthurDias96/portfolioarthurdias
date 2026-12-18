@@ -1,0 +1,64 @@
+---
+/** Um campo do editor genérico, desenhado a partir da definição da coleção. */
+import type { Field } from "~/lib/admin/collections";
+import type { Category } from "~/lib/db";
+import { utcToBrtInput } from "~/lib/admin/save";
+
+interface Props { field: Field; value: any; error?: string; categories?: Category[] }
+const { field: f, value, error, categories = [] } = Astro.props;
+const id = `f-${f.name}`;
+const v = value ?? "";
+const cats = categories.filter((c) => c.type === f.catType);
+---
+{f.type === "checkbox" ? (
+  <div class:list={["field", { wide: f.wide }]}>
+    <label class="check" for={id} style="text-transform:none;letter-spacing:0;font-family:var(--font-sans);color:var(--ink)">
+      <input id={id} type="checkbox" name={f.name} value="1" checked={Number(v) === 1} /> {f.label}
+    </label>
+    {f.help && <span class="help">{f.help}</span>}
+  </div>
+) : (
+  <div class:list={["field", { wide: f.wide || f.type === "markdown" }]}>
+    <label for={id}>{f.label}{f.required && " *"}</label>
+    {f.type === "markdown" ? (
+      <div class="md-editor" data-mode="write">
+        <div class="md-editor__tabs">
+          <button type="button" data-mode="write" aria-pressed="true">escrever</button>
+          <button type="button" data-mode="split" aria-pressed="false">dividir</button>
+          <button type="button" data-mode="preview" aria-pressed="false">visualizar</button>
+          <span class="hint">markdown</span>
+        </div>
+        <div class="md-editor__body">
+          <textarea id={id} name={f.name} required={f.required} spellcheck="true">{v}</textarea>
+          <div class="md-editor__preview prose"></div>
+        </div>
+      </div>
+    ) : f.type === "textarea" ? (
+      <textarea class="textarea" id={id} name={f.name} maxlength={f.max} required={f.required}>{v}</textarea>
+    ) : f.type === "select" ? (
+      <select class="select" id={id} name={f.name} required={f.required}>
+        {f.options!.map((o) => <option value={o.value} selected={String(v) === o.value}>{o.label}</option>)}
+      </select>
+    ) : f.type === "locale" ? (
+      <select class="select" id={id} name={f.name}>
+        <option value="pt" selected={v !== "en"}>Português (PT-BR)</option>
+        <option value="en" selected={v === "en"}>English (EN)</option>
+      </select>
+    ) : f.type === "category" ? (
+      <select class="select" id={id} name={f.name}>
+        <option value="">— sem categoria —</option>
+        {cats.map((c) => <option value={c.slug} selected={v === c.slug}>{c.name_pt}</option>)}
+        {v && !cats.some((c) => c.slug === v) && <option value={v} selected>{v} (não cadastrada)</option>}
+      </select>
+    ) : f.type === "datetime" ? (
+      <input class="input" id={id} type="datetime-local" name={f.name} value={utcToBrtInput(v)} />
+    ) : f.type === "number" ? (
+      <input class="input" id={id} type="number" name={f.name} value={v} step="1" />
+    ) : f.type === "slug" ? (
+      <input class="input" id={id} name={f.name} value={v} required={f.required} pattern="[a-z0-9]+(-[a-z0-9]+)*" data-slug-from={f.from} style="font-family:var(--font-mono)" />
+    ) : (
+      <input class="input" id={id} type={f.type === "url" ? "text" : "text"} inputmode={f.type === "url" ? "url" : undefined} name={f.name} value={v} maxlength={f.max} required={f.required} />
+    )}
+    {error ? <span class="err" role="alert">{error}</span> : f.help && <span class="help">{f.help}</span>}
+  </div>
+)}

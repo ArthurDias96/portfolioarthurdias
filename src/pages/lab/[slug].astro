@@ -1,0 +1,17 @@
+---
+import ProjectDetail from "~/components/ProjectDetail.astro";
+import { getProjectBySlug, getTranslations } from "~/lib/db";
+import { localizePath, type Locale } from "~/i18n";
+
+const KIND = "lab" as const;
+const SECTION = "/lab";
+const locale = Astro.locals.locale as Locale;
+const slug = Astro.params.slug!;
+const project = await getProjectBySlug(KIND, slug, locale, Astro.locals.isAdmin);
+if (!project) return Astro.rewrite("/404");
+const translations = await getTranslations("projects", project.translation_group, !Astro.locals.isAdmin);
+// Existe versão no idioma atual com outro slug? Redireciona para ela.
+const mine = translations.find((x) => x.locale === locale);
+if (mine && mine.slug !== slug) return Astro.redirect(localizePath(`${SECTION}/${mine.slug}`, locale), 301);
+---
+<ProjectDetail kind={KIND} project={project} translations={translations} />

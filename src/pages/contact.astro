@@ -1,0 +1,55 @@
+---
+import { env } from "cloudflare:workers";
+import Base from "~/layouts/Base.astro";
+import PageHead from "~/components/PageHead.astro";
+import Icon from "~/components/Icon.astro";
+import { getSite, getProfile } from "~/lib/settings";
+import { HONEYPOT } from "~/lib/guard";
+import { useT, type Locale } from "~/i18n";
+
+const locale = Astro.locals.locale as Locale;
+const t = useT(locale);
+const [site, profile] = await Promise.all([getSite(), getProfile(locale)]);
+const sent = Astro.url.searchParams.get("sent") === "1";
+const turnstile = env.TURNSTILE_SITE_KEY;
+---
+<Base title={t("contact.title")} description={t("contact.lede")}>
+  <PageHead title={t("contact.title")} lede={t("contact.lede")} note={t(`status.${site.availability}.long` as any)} noteSub={profile.status} />
+
+  <section class="page ruled">
+    <aside class="rail direct">
+      <b>{t("contact.direct")}</b>
+      {site.email && <a href={`mailto:${site.email}`}><Icon name="mail" size={14} /> {site.email}</a>}
+      {site.linkedin && <a href={site.linkedin} target="_blank" rel="me noopener"><Icon name="linkedin" size={14} /> LinkedIn</a>}
+      {site.github && <a href={site.github} target="_blank" rel="me noopener"><Icon name="github" size={14} /> GitHub</a>}
+    </aside>
+
+    <form class="cform" method="post" action="/api/contact" data-ajax-form data-sending={t("nl.sending")} data-error={t("form.error")}>
+      <input type="hidden" name="locale" value={locale} />
+      <div class="hp" aria-hidden="true"><label>Website <input type="text" name={HONEYPOT} tabindex="-1" autocomplete="off" /></label></div>
+      <div class="cform__row">
+        <div class="field"><label for="c-name">{t("contact.name")}</label><input class="input" id="c-name" name="name" required maxlength="100" autocomplete="name" /></div>
+        <div class="field"><label for="c-email">{t("contact.email")}</label><input class="input" id="c-email" name="email" type="email" required maxlength="200" autocomplete="email" /></div>
+      </div>
+      <div class="field"><label for="c-subject">{t("contact.subject")}</label><input class="input" id="c-subject" name="subject" maxlength="160" /></div>
+      <div class="field"><label for="c-msg">{t("contact.message")}</label><textarea class="textarea" id="c-msg" name="message" required minlength="10" maxlength="5000"></textarea></div>
+      {turnstile && <div class="cf-turnstile" data-sitekey={turnstile} data-size="flexible" data-theme="auto"></div>}
+      <div class="cform__submit">
+        <button type="submit" class="btn btn--solid">{t("contact.send")}</button>
+        <p class="form-msg" data-form-msg role="status" aria-live="polite" data-state={sent ? "ok" : undefined}>{sent ? t("contact.ok") : ""}</p>
+      </div>
+    </form>
+  </section>
+  {turnstile && <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>}
+</Base>
+
+<style>
+  .direct { display: grid; gap: 0.6rem; align-content: start; text-transform: none; letter-spacing: 0; }
+  .direct b { text-transform: uppercase; letter-spacing: 0.06em; }
+  .direct a { display: inline-flex; gap: 0.45rem; align-items: center; font-size: 0.8rem; color: var(--ink-2); word-break: break-all; }
+  .direct a:hover { color: var(--accent); }
+  .cform { display: grid; gap: var(--s-6); max-width: 760px; }
+  .cform__row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-5); }
+  @media (max-width: 600px) { .cform__row { grid-template-columns: 1fr; } }
+  .cform__submit { display: flex; gap: var(--s-4); align-items: center; flex-wrap: wrap; }
+</style>

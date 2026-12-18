@@ -1,0 +1,44 @@
+---
+/**
+ * Descadastro em dois passos (GET mostra confirmação, POST executa) para que robôs de
+ * pré-visualização de links em e-mails não cancelem inscrições sem querer.
+ * O cabeçalho List-Unsubscribe-Post (one-click, RFC 8058) também aponta para cá via POST.
+ */
+import Base from "~/layouts/Base.astro";
+import Notice from "~/components/Notice.astro";
+import { findByUnsubToken, unsubscribe } from "~/lib/newsletter";
+import { localizePath, useT, type Locale } from "~/i18n";
+
+const locale = Astro.locals.locale as Locale;
+const t = useT(locale);
+const token = Astro.url.searchParams.get("token") ?? "";
+let state: "ask" | "done" | "invalid" = "ask";
+
+if (Astro.request.method === "POST") {
+  state = (await unsubscribe(token)) ? "done" : "invalid";
+  // One-click de clientes de e-mail: resposta simples
+  const ct = Astro.request.headers.get("content-type") ?? "";
+  const form = ct.includes("form") ? await Astro.request.formData().catch(() => null) : null;
+  if (form?.get("List-Unsubscribe") === "One-Click") return new Response(null, { status: state === "done" ? 200 : 400 });
+} else {
+  const sub = await findByUnsubToken(token);
+  state = !sub ? "invalid" : sub.status === "unsubscribed" ? "done" : "ask";
+}
+if (state === "invalid") Astro.response.status = 400;
+---
+<Base title={t("nl.unsub.title")} noindex>
+  {state === "ask" && (
+    <Notice title={t("nl.unsub.title")} body={t("nl.unsub.ask")} tone="warn">
+      <form method="post" action={`${localizePath("/newsletter/unsubscribe", locale)}?token=${encodeURIComponent(token)}`}>
+        <button class="btn btn--solid" type="submit">{t("nl.unsub.confirm")}</button>
+      </form>
+      <a class="btn btn--line" href={localizePath("/", locale)}>{t("common.back")}</a>
+    </Notice>
+  )}
+  {state === "done" && (
+    <Notice title={t("nl.unsub.title")} body={t("nl.unsub.body")}>
+      <a class="btn btn--line" href={localizePath("/", locale)}>{t("404.back")}</a>
+    </Notice>
+  )}
+  {state === "invalid" && <Notice title={t("nl.invalid.title")} body={t("nl.invalid.body")} tone="warn" />}
+</Base>

@@ -1,0 +1,117 @@
+---
+/**
+ * Configurações: dados do site e redes, textos da home/sobre por idioma, SEO e stack.
+ * Tudo fica na tabela `settings` como JSON, por chave.
+ */
+import Admin from "~/layouts/Admin.astro";
+import Field from "~/components/admin/Field.astro";
+import type { Field as F } from "~/lib/admin/collections";
+import { getSite, getProfile, getSeo, getStack, setSetting } from "~/lib/settings";
+
+const TABS = [
+  { key: "site", label: "Site e contato" },
+  { key: "profile.pt", label: "Textos (PT)" },
+  { key: "profile.en", label: "Textos (EN)" },
+  { key: "seo", label: "SEO" },
+  { key: "stack", label: "Stack" },
+] as const;
+type Tab = (typeof TABS)[number]["key"];
+const tabParam = Astro.url.searchParams.get("tab") ?? "site";
+const tab: Tab = (TABS.some((t) => t.key === tabParam) ? tabParam : "site") as Tab;
+
+const SITE_FIELDS: F[] = [
+  { name: "name", label: "Nome", type: "text", required: true, max: 80 },
+  { name: "email", label: "E-mail público", type: "text", max: 120, help: "Aparece no site e no rodapé." },
+  { name: "github", label: "GitHub (URL)", type: "url" },
+  { name: "linkedin", label: "LinkedIn (URL)", type: "url" },
+  { name: "availability", label: "Disponibilidade", type: "select", options: [
+    { value: "open", label: "Aberto a propostas" }, { value: "selective", label: "Seletivo" }, { value: "closed", label: "Indisponível" },
+  ], help: "Mostrado na barra de status e na home." },
+  { name: "resume_url", label: "Currículo (URL)", type: "url", help: "Vazio esconde o botão. Envie o PDF pela biblioteca de mídia." },
+  { name: "career_start_year", label: "Ano da primeira linha de código", type: "number" },
+  { name: "company_name", label: "Empresa", type: "text", max: 80 },
+  { name: "company_url", label: "Site da empresa", type: "url" },
+  { name: "og_image", label: "Imagem de compartilhamento padrão (URL)", type: "url", help: "Vazio = /og.png." },
+];
+const PROFILE_FIELDS: F[] = [
+  { name: "roles", label: "Papéis (linha sob o nome)", type: "text", max: 160, wide: true },
+  { name: "intro", label: "Introdução da home", type: "textarea", max: 600, wide: true },
+  { name: "status", label: "Frase de disponibilidade", type: "text", max: 160, wide: true },
+  { name: "span_label", label: "Legenda da régua de anos", type: "text", max: 80 },
+  { name: "company_md", label: "Sobre a empresa (home)", type: "markdown", wide: true },
+  { name: "about_md", label: "Texto da página Sobre", type: "markdown", wide: true },
+  { name: "future_md", label: "Para onde estou indo (Sobre)", type: "markdown", wide: true, help: "Vazio esconde a seção." },
+];
+const SEO_FIELDS: F[] = [
+  { name: "pt_title", label: "Título (PT)", type: "text", max: 120, wide: true },
+  { name: "pt_description", label: "Descrição (PT)", type: "textarea", max: 300, wide: true },
+  { name: "en_title", label: "Título (EN)", type: "text", max: 120, wide: true },
+  { name: "en_description", label: "Descrição (EN)", type: "textarea", max: 300, wide: true },
+];
+
+const val = (form: FormData, k: string, max = 4000) => String(form.get(k) ?? "").replace(/\r\n/g, "\n").trim().slice(0, max);
+const urlOk = (u: string) => !u || u.startsWith("/") || /^https?:\/\//.test(u);
+let flash = Astro.url.searchParams.get("saved") ? "Salvo." : "";
+let error = "";
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  if (tab === "site") {
+    const cur = await getSite();
+    const next = { ...cur };
+    for (const f of SITE_FIELDS) (next as any)[f.name] = f.type === "number" ? Number(val(form, f.name)) || cur.career_start_year : val(form, f.name, 300);
+    if (!["open", "selective", "closed"].includes(next.availability)) next.availability = "selective";
+    const bad = SITE_FIELDS.filter((f) => f.type === "url" && !urlOk((next as any)[f.name]));
+    if (bad.length) error = `URL inválida: ${bad.map((b) => b.label).join(", ")}`;
+    else await setSetting("site", next);
+  } else if (tab === "profile.pt" || tab === "profile.en") {
+    const cur = await getProfile(tab === "profile.pt" ? "pt" : "en");
+    const next = { ...cur };
+    for (const f of PROFILE_FIELDS) (next as any)[f.name] = val(form, f.name, 20000);
+    await setSetting(tab, next);
+  } else if (tab === "seo") {
+    await setSetting("seo.pt", { title: val(form, "pt_title", 120), description: val(form, "pt_description", 300) });
+    await setSetting("seo.en", { title: val(form, "en_title", 120), description: val(form, "en_description", 300) });
+  } else if (tab === "stack") {
+    const groups = val(form, "stack", 5000).split("\n").map((line) => {
+      const [key, rest] = line.split(":");
+      return { key: (key ?? "").trim().toLowerCase().replace(/[^a-z0-9-]/g, ""), items: (rest ?? "").split(",").map((s) => s.trim()).filter(Boolean) };
+    }).filter((g) => g.key && g.items.length);
+    await setSetting("stack", { groups });
+  }
+  if (!error) return Astro.redirect(`/admin/settings?tab=${tab}&saved=1`, 303);
+}
+
+let fields: F[] = [];
+let values: Record<string, any> = {};
+if (tab === "site") { fields = SITE_FIELDS; values = await getSite(); }
+else if (tab === "profile.pt" || tab === "profile.en") { fields = PROFILE_FIELDS; values = await getProfile(tab === "profile.pt" ? "pt" : "en"); }
+else if (tab === "seo") {
+  const [pt, en] = await Promise.all([getSeo("pt"), getSeo("en")]);
+  fields = SEO_FIELDS;
+  values = { pt_title: pt.title, pt_description: pt.description, en_title: en.title, en_description: en.description };
+}
+const stack = tab === "stack" ? await getStack() : null;
+---
+<Admin title="Configurações" section="settings">
+  <header class="adm-head">
+    <div><p class="crumb">painel / configurações</p><h1>Configurações</h1></div>
+  </header>
+  <nav class="adm-filters">
+    {TABS.map((t) => <a href={`?tab=${t.key}`} aria-current={String(t.key === tab)}>{t.label}</a>)}
+  </nav>
+  {flash && <p class="adm-note adm-note--ok">{flash}</p>}
+  {error && <p class="adm-note">{error}</p>}
+
+  <form method="post" class="adm-form" data-dirty-check>
+    {fields.map((f) => <Field field={f} value={values[f.name]} />)}
+    {stack && (
+      <div class="field wide">
+        <label for="stack">Grupos (um por linha: chave: item, item, item)</label>
+        <textarea class="textarea" id="stack" name="stack" rows="10" style="font-family:var(--font-mono)">{stack.groups.map((g) => `${g.key}: ${g.items.join(", ")}`).join("\n")}</textarea>
+        <span class="help">Chaves com nome traduzido no site: core, style, commerce, data, infra, practice. Outras chaves aparecem como estão.</span>
+      </div>
+    )}
+    <div class="adm-bar"><button class="btn btn--solid btn--sm">Salvar</button></div>
+  </form>
+</Admin>

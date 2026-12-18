@@ -1,0 +1,24 @@
+---
+import Base from "~/layouts/Base.astro";
+import PageHead from "~/components/PageHead.astro";
+import { getStack } from "~/lib/settings";
+import { useT, type Locale } from "~/i18n";
+
+const locale = Astro.locals.locale as Locale;
+const t = useT(locale);
+const stack = await getStack();
+---
+<Base title={t("uses.title")} description={t("uses.lede")}>
+  <PageHead title={t("uses.title")} lede={t("uses.lede")} note="/uses" />
+  {stack.groups.map((g, i) => (
+    <section class="page ruled ruled--tight">
+      <div class="rail"><b>{String(i + 1).padStart(2, "0")}</b>{t(`stack.${g.key}` as any)}</div>
+      <ul class="uses">{g.items.map((it) => <li>{it}</li>)}</ul>
+    </section>
+  ))}
+</Base>
+<style>
+  .uses { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 0.2rem 0; }
+  .uses li { font-size: var(--step-2); font-weight: 680; font-stretch: 106%; letter-spacing: -0.025em; }
+  .uses li:not(:last-child)::after { content: "/"; color: var(--faint); font-weight: 300; margin-inline: 0.5em; }
+</style>

@@ -1,0 +1,16 @@
+---
+import PostArticle from "~/components/PostArticle.astro";
+import { getPostBySlug, getTranslations } from "~/lib/db";
+import { localizePath, type Locale } from "~/i18n";
+
+const TYPE = "article" as const;
+const SECTION = "/blog";
+const locale = Astro.locals.locale as Locale;
+const slug = Astro.params.slug!;
+const post = await getPostBySlug(TYPE, slug, locale, Astro.locals.isAdmin);
+if (!post) return Astro.rewrite("/404");
+const translations = await getTranslations("posts", post.translation_group, !Astro.locals.isAdmin);
+const mine = translations.find((x) => x.locale === locale);
+if (mine && mine.slug !== slug) return Astro.redirect(localizePath(`${SECTION}/${mine.slug}`, locale), 301);
+---
+<PostArticle post={post} translations={translations} />

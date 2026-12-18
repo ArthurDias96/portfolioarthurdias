@@ -1,0 +1,37 @@
+---
+/** Cobertura de tradução: o que existe só em um idioma (e aparece como fallback no outro). */
+import Admin from "~/layouts/Admin.astro";
+import { db } from "~/lib/db";
+
+const SOURCES = [
+  { key: "articles", label: "Artigos", sql: "SELECT id, locale, translation_group, title FROM posts WHERE type='article'" },
+  { key: "news", label: "Notícias", sql: "SELECT id, locale, translation_group, title FROM posts WHERE type='news'" },
+  { key: "projects", label: "Projetos", sql: "SELECT id, locale, translation_group, title FROM projects WHERE kind='case'" },
+  { key: "lab", label: "Lab", sql: "SELECT id, locale, translation_group, title FROM projects WHERE kind='lab'" },
+  { key: "experiences", label: "Experiências", sql: "SELECT id, locale, translation_group, company || ' — ' || role AS title FROM experiences" },
+  { key: "milestones", label: "Marcos", sql: "SELECT id, locale, translation_group, title FROM milestones" },
+];
+const res = await db().batch<any>(SOURCES.map((s) => db().prepare(s.sql)));
+const report = SOURCES.map((s, i) => {
+  const groups = new Map<string, any[]>();
+  for (const r of res[i].results) groups.set(r.translation_group, [...(groups.get(r.translation_group) ?? []), r]);
+  const all = [...groups.values()];
+  const missing = all.filter((g) => g.length < 2).map((g) => g[0]);
+  return { ...s, total: all.length, complete: all.length - missing.length, missing };
+});
+---
+<Admin title="Traduções" section="translations">
+  <header class="adm-head"><div><p class="crumb">painel / i18n</p><h1>Traduções</h1></div></header>
+  <p class="help" style="margin-bottom:1.5rem">Itens sem tradução aparecem no idioma original nas duas versões do site. Abra o item e use “Criar versão em EN/PT”. Textos da home e do Sobre ficam em Configurações → Textos.</p>
+  <div class="adm-stats">
+    {report.map((r) => <a class="adm-stat" href={`#t-${r.key}`}><b>{r.complete}/{r.total}</b><span>{r.label}</span></a>)}
+  </div>
+  {report.filter((r) => r.missing.length).map((r) => (
+    <section id={`t-${r.key}`} style="margin-bottom:2rem">
+      <h2 class="adm-h2">{r.label} <span class="mono" style="font:.75rem var(--font-mono);color:var(--muted)">{r.missing.length} sem tradução</span></h2>
+      <ul class="adm-list">
+        {r.missing.map((m: any) => <li><a href={`/admin/c/${r.key}/${m.id}`}>{m.title}</a><span class="meta">só {String(m.locale).toUpperCase()}</span></li>)}
+      </ul>
+    </section>
+  ))}
+</Admin>

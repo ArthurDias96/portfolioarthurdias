@@ -1,0 +1,21 @@
+---
+import Base from "~/layouts/Base.astro";
+import PageHead from "~/components/PageHead.astro";
+import PostIndex from "~/components/PostIndex.astro";
+import Icon from "~/components/Icon.astro";
+import { useT, type Locale } from "~/i18n";
+
+const locale = Astro.locals.locale as Locale;
+const t = useT(locale);
+const filtered = [...Astro.url.searchParams.keys()].length > 0;
+---
+<Base title={t("blog.title")} description={t("blog.lede")} noindex={filtered}>
+  <PageHead title={t("blog.title")} lede={t("blog.lede")} note={t("nav.blog")} noteSub="notes from the field">
+    <a class="rss mono" href={`/rss.xml${locale === "en" ? "?lang=en" : ""}`}><Icon name="rss" size={14} /> RSS</a>
+  </PageHead>
+  <section class="page"><PostIndex type="article" emptyText={t("blog.empty")} /></section>
+</Base>
+<style>
+  .rss { display: inline-flex; gap: 0.4rem; align-items: center; margin-top: var(--s-5); font-size: 0.75rem; color: var(--muted); }
+  .rss:hover { color: var(--accent); }
+</style>

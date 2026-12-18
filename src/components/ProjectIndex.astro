@@ -1,0 +1,82 @@
+---
+/** Lista de projetos/lab com filtros por URL (?tech=&category=&status=): funcionam sem JavaScript. */
+import ProjectRow from "./ProjectRow.astro";
+import { listProjects, listCategories, splitList, categoryName } from "~/lib/db";
+import { useT, localizePath, type Locale } from "~/i18n";
+
+interface Props { kind: "case" | "lab"; emptyText: string }
+const { kind, emptyText } = Astro.props;
+const locale = Astro.locals.locale as Locale;
+const t = useT(locale);
+const [all, cats] = await Promise.all([listProjects(kind, locale), listCategories("project")]);
+
+const q = Astro.url.searchParams;
+const sel = { tech: q.get("tech") ?? "", category: q.get("category") ?? "", status: q.get("status") ?? "" };
+const techCount = new Map<string, number>();
+for (const p of all) for (const s of splitList(p.stack)) techCount.set(s, (techCount.get(s) ?? 0) + 1);
+const techs = [...techCount.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 14).map(([k]) => k);
+const categories = [...new Set(all.map((p) => p.category).filter(Boolean))];
+const statuses = [...new Set(all.map((p) => p.status))];
+
+const filtered = all.filter((p) =>
+  (!sel.tech || splitList(p.stack).some((s) => s.toLowerCase() === sel.tech.toLowerCase())) &&
+  (!sel.category || p.category === sel.category) &&
+  (!sel.status || p.status === sel.status));
+
+const base = localizePath(kind === "lab" ? "/lab" : "/projects", locale);
+function href(key: keyof typeof sel, value: string) {
+  const next = new URLSearchParams();
+  for (const [k, v] of Object.entries({ ...sel, [key]: sel[key] === value ? "" : value })) if (v) next.set(k, v);
+  const s = next.toString();
+  return s ? `${base}?${s}` : base;
+}
+const active = Object.values(sel).some(Boolean);
+---
+{all.length > 0 ? (
+  <div class="pidx">
+    <aside class="filters rail" aria-label="Filtros">
+      {categories.length > 1 && (
+        <div class="fgroup">
+          <p class="fgroup__h">{t("projects.filter.category")}</p>
+          {categories.map((c) => <a href={href("category", c)} class:list={{ on: sel.category === c }} rel="nofollow">{categoryName(cats, c, locale)}</a>)}
+        </div>
+      )}
+      {statuses.length > 1 && (
+        <div class="fgroup">
+          <p class="fgroup__h">{t("projects.filter.status")}</p>
+          {statuses.map((s) => <a href={href("status", s)} class:list={{ on: sel.status === s }} rel="nofollow">{t(`projects.status.${s}` as any)}</a>)}
+        </div>
+      )}
+      <div class="fgroup">
+        <p class="fgroup__h">{t("projects.filter.tech")}</p>
+        {techs.map((s) => <a href={href("tech", s)} class:list={{ on: sel.tech.toLowerCase() === s.toLowerCase() }} rel="nofollow">{s}</a>)}
+      </div>
+      {active && <a class="fclear" href={base}>× {t("projects.filter.all")}</a>}
+    </aside>
+    <div>
+      {filtered.length ? (
+        <ol class="index-list">{filtered.map((p, i) => <ProjectRow project={p} n={i + 1} size="md" />)}</ol>
+      ) : <p class="empty">{t("projects.empty")}</p>}
+    </div>
+  </div>
+) : <p class="empty">{emptyText}</p>}
+
+<style>
+  .pidx { display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); column-gap: var(--s-6); }
+  .filters { display: grid; gap: var(--s-5); align-content: start; position: sticky; top: calc(var(--header-h) + 1rem); text-transform: none; letter-spacing: 0; }
+  .fgroup { display: flex; flex-direction: column; align-items: flex-start; gap: 0.2rem; }
+  .fgroup__h { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.64rem; color: var(--faint); margin-bottom: 0.25rem; }
+  .fgroup a { font-size: 0.78rem; color: var(--ink-2); padding: 0.1rem 0; border-left: 2px solid transparent; padding-left: 0.5rem; margin-left: -0.6rem; }
+  .fgroup a:hover { color: var(--accent); }
+  .fgroup a.on { color: var(--ink); border-left-color: var(--accent); }
+  .fclear { font-size: 0.76rem; color: var(--signal); }
+  .empty { font-family: var(--font-serif); font-style: italic; color: var(--muted); border-top: 1px solid var(--rule); padding-top: var(--s-5); }
+  @media (max-width: 860px) {
+    .pidx { grid-template-columns: 1fr; row-gap: var(--s-5); }
+    .filters { position: static; display: flex; flex-wrap: wrap; gap: var(--s-4); }
+    .fgroup { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 0.8rem; }
+    .fgroup__h { width: 100%; }
+    .fgroup a { margin: 0; padding-left: 0; border-left: 0; border-bottom: 1px solid transparent; }
+    .fgroup a.on { border-bottom-color: var(--accent); }
+  }
+</style>

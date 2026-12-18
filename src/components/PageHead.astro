@@ -1,0 +1,27 @@
+---
+/** Abertura padrão de página interna: anotação na margem + título grande + linha fina. */
+interface Props { title: string; lede?: string; note?: string; noteSub?: string }
+const { title, lede, note, noteSub } = Astro.props;
+---
+<header class="ph page">
+  <div class="ph__rail rail">
+    {note && <b>{note}</b>}
+    {noteSub && <span>{noteSub}</span>}
+  </div>
+  <div class="ph__main">
+    <h1 class="h1 ph__title">{title}</h1>
+    {lede && <p class="lede ph__lede">{lede}</p>}
+    <slot />
+  </div>
+</header>
+
+<style>
+  .ph {
+    display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); column-gap: var(--s-6);
+    padding-top: clamp(2.5rem, 6vw, 5rem); padding-bottom: var(--s-7);
+  }
+  .ph__rail { padding-top: 0.6rem; }
+  .ph__title { max-width: 16ch; }
+  .ph__lede { margin-top: var(--s-5); font-family: var(--font-serif); max-width: 50ch; }
+  @media (max-width: 860px) { .ph { grid-template-columns: 1fr; row-gap: var(--s-4); } }
+</style>

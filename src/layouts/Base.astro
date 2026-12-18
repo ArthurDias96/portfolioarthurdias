@@ -1,0 +1,141 @@
+---
+import "@fontsource-variable/archivo/wdth.css";
+import "@fontsource-variable/source-serif-4/opsz.css";
+import "@fontsource-variable/source-serif-4/opsz-italic.css";
+import "@fontsource/ibm-plex-mono/400.css";
+import "@fontsource/ibm-plex-mono/500.css";
+import "~/styles/global.css";
+import "~/styles/prose.css";
+
+import Header from "~/components/Header.astro";
+import Footer from "~/components/Footer.astro";
+import StatusBar from "~/components/StatusBar.astro";
+import CommandPalette from "~/components/CommandPalette.astro";
+import { env } from "cloudflare:workers";
+import { getSite, getProfile, getSeo } from "~/lib/settings";
+import { locales, localeMeta, localizePath, otherLocale, useT, type Locale } from "~/i18n";
+
+export interface Alternate { locale: Locale; path: string }
+interface Props {
+  title?: string;
+  description?: string;
+  image?: string;
+  type?: "website" | "article" | "profile";
+  /** Caminhos equivalentes em cada idioma (para hreflang). Padrão: o mesmo caminho em todos. */
+  alternates?: Alternate[];
+  jsonLd?: Record<string, unknown> | Record<string, unknown>[];
+  noindex?: boolean;
+  publishedTime?: string | null;
+  modifiedTime?: string | null;
+  bodyClass?: string;
+}
+
+const props = Astro.props;
+const locale = Astro.locals.locale as Locale;
+const t = useT(locale);
+const [site, profile, seo] = await Promise.all([getSite(), getProfile(locale), getSeo(locale)]);
+
+const origin = (env.SITE_URL || Astro.site?.toString() || Astro.url.origin).replace(/\/$/, "");
+const basePath = Astro.locals.basePath;
+const alternates: Alternate[] = props.alternates ?? locales.map((l) => ({ locale: l, path: basePath }));
+const selfAlt = alternates.find((a) => a.locale === locale);
+const canonical = origin + localizePath(selfAlt?.path ?? basePath, locale);
+const other = otherLocale(locale);
+const otherAlt = alternates.find((a) => a.locale === other);
+// Sem tradução da página atual: o seletor leva para a mesma seção no outro idioma
+const altHref = localizePath(otherAlt?.path ?? "/" + (basePath.split("/")[1] ?? ""), other);
+
+const pageTitle = props.title ? `${props.title} — Arthur Dias` : seo.title;
+const description = props.description || seo.description;
+const ogImage = props.image ? new URL(props.image, origin).toString() : site.og_image || `${origin}/og.png`;
+
+const personLd = {
+  "@context": "https://schema.org",
+  "@type": "Person",
+  "@id": `${origin}/#person`,
+  name: site.name,
+  url: origin,
+  jobTitle: locale === "en" ? "Front-end engineer and tech lead" : "Desenvolvedor front-end e tech lead",
+  worksFor: site.company_name ? { "@type": "Organization", name: site.company_name, ...(site.company_url ? { url: site.company_url } : {}) } : undefined,
+  sameAs: [site.github, site.linkedin].filter(Boolean),
+  knowsAbout: ["React", "Next.js", "TypeScript", "Node.js", "VTEX", "Wake Commerce", "Deco.cx", "Shopify", "Cloudflare", "E-commerce", "Software architecture"],
+};
+const ld = [personLd, ...(props.jsonLd ? (Array.isArray(props.jsonLd) ? props.jsonLd : [props.jsonLd]) : [])];
+---
+<!doctype html>
+<html lang={localeMeta[locale].htmlLang} data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{pageTitle}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    {alternates.map((a) => <link rel="alternate" hreflang={localeMeta[a.locale].htmlLang} href={origin + localizePath(a.path, a.locale)} />)}
+    {alternates.find((a) => a.locale === "pt") && <link rel="alternate" hreflang="x-default" href={origin + localizePath(alternates.find((a) => a.locale === "pt")!.path, "pt")} />}
+    {props.noindex && <meta name="robots" content="noindex, nofollow" />}
+    <meta name="author" content="Arthur Dias" />
+    <meta name="theme-color" content="#0d0e0f" />
+    <meta name="color-scheme" content="dark light" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="alternate" type="application/rss+xml" title="Arthur Dias — Blog" href={`/rss.xml${locale === "en" ? "?lang=en" : ""}`} />
+    <link rel="alternate" type="application/rss+xml" title="Arthur Dias — Tech News" href={`/rss.xml?type=news${locale === "en" ? "&lang=en" : ""}`} />
+    <link rel="me" href={site.github} />
+
+    <meta property="og:site_name" content="Arthur Dias" />
+    <meta property="og:type" content={props.type ?? "website"} />
+    <meta property="og:title" content={props.title ?? seo.title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={ogImage} />
+    <meta property="og:locale" content={localeMeta[locale].og} />
+    {alternates.filter((a) => a.locale !== locale).map((a) => <meta property="og:locale:alternate" content={localeMeta[a.locale].og} />)}
+    {props.publishedTime && <meta property="article:published_time" content={props.publishedTime} />}
+    {props.modifiedTime && <meta property="article:modified_time" content={props.modifiedTime} />}
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={props.title ?? seo.title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogImage} />
+
+    <script type="application/ld+json" set:html={JSON.stringify(ld.length === 1 ? ld[0] : ld)} />
+
+    <!-- Tema antes da primeira pintura: evita o "flash" -->
+    <script is:inline>
+      (function () {
+        try {
+          var s = localStorage.getItem("theme");
+          var t = s || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+          document.documentElement.dataset.theme = t;
+          document.documentElement.classList.add("js");
+        } catch (e) {}
+      })();
+    </script>
+    <slot name="head" />
+  </head>
+  <body class={props.bodyClass}>
+    <a href="#main" class="skip">{t("nav.skip")}</a>
+    <Header altHref={altHref} />
+    <main id="main">
+      <slot />
+    </main>
+    <Footer site={site} />
+    <StatusBar site={site} statusText={profile.status} altHref={altHref} />
+    <CommandPalette altHref={altHref} email={site.email} />
+
+    <script>
+      import "~/scripts/site.ts";
+      import "~/scripts/forms.ts";
+    </script>
+    {env.CF_ANALYTICS_TOKEN && (
+      <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon={JSON.stringify({ token: env.CF_ANALYTICS_TOKEN })}></script>
+    )}
+  </body>
+</html>
+
+<style>
+  .skip {
+    position: absolute; left: 1rem; top: -3rem; z-index: 100; padding: 0.6rem 1rem;
+    background: var(--ink); color: var(--bg); font-weight: 600; transition: top var(--dur) var(--ease);
+  }
+  .skip:focus { top: 0.75rem; }
+</style>

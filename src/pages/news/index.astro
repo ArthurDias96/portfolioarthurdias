@@ -1,0 +1,36 @@
+---
+import Base from "~/layouts/Base.astro";
+import PostIndex from "~/components/PostIndex.astro";
+import Icon from "~/components/Icon.astro";
+import { formatDate, useT, type Locale } from "~/i18n";
+
+const locale = Astro.locals.locale as Locale;
+const t = useT(locale);
+const filtered = [...Astro.url.searchParams.keys()].length > 0;
+---
+<Base title={t("news.title")} description={t("news.lede")} noindex={filtered}>
+  <header class="page nhead">
+    <div class="nhead__top mono">
+      <span>{formatDate(new Date().toISOString(), locale, { weekday: "long", day: "2-digit", month: "long", year: "numeric" })}</span>
+      <a href={`/rss.xml?type=news${locale === "en" ? "&lang=en" : ""}`}><Icon name="rss" size={13} /> RSS</a>
+    </div>
+    <h1 class="nhead__title">Tech News</h1>
+    <p class="nhead__lede">{t("news.lede")}</p>
+  </header>
+  <section class="page"><PostIndex type="news" emptyText={t("news.empty")} /></section>
+  <p class="page policy mono">{t("news.policy")}</p>
+</Base>
+
+<style>
+  /* Cabeçalho de portal: data, nome em caixa alta condensada, régua dupla */
+  .nhead { padding-top: clamp(2rem, 5vw, 4rem); padding-bottom: var(--s-6); }
+  .nhead__top { display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; padding-bottom: 0.6rem; border-bottom: 1px solid var(--rule); }
+  .nhead__top a { display: inline-flex; gap: 0.35rem; align-items: center; }
+  .nhead__top a:hover { color: var(--accent); }
+  .nhead__title {
+    font-size: clamp(3.4rem, 1rem + 11vw, 10.5rem); font-weight: 880; font-stretch: 68%; text-transform: uppercase;
+    letter-spacing: -0.02em; line-height: 0.8; padding-block: var(--s-5) var(--s-4); border-bottom: 3px double var(--ink);
+  }
+  .nhead__lede { margin-top: var(--s-4); font-family: var(--font-serif); color: var(--ink-2); max-width: 62ch; }
+  .policy { margin-top: var(--s-6); font-size: 0.72rem; color: var(--faint); }
+</style>

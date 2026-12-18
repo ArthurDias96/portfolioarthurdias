@@ -1,0 +1,123 @@
+---
+import Admin from "~/layouts/Admin.astro";
+import { getCollection } from "~/lib/admin/collections";
+import { db } from "~/lib/db";
+import { utcToBrtInput } from "~/lib/admin/save";
+
+const c = getCollection(Astro.params.collection ?? "");
+if (!c) return Astro.rewrite("/404");
+
+const q = Astro.url.searchParams.get("q")?.trim() ?? "";
+const lang = Astro.url.searchParams.get("lang") ?? "";
+const state = Astro.url.searchParams.get("state") ?? "";
+const page = Math.max(1, Number(Astro.url.searchParams.get("page")) || 1);
+const PER = 50;
+
+const where: string[] = [];
+const binds: unknown[] = [];
+for (const [k, v] of Object.entries(c.fixed ?? {})) { where.push(`${k} = ?`); binds.push(v); }
+const hasLocale = c.fields.some((f) => f.name === "locale");
+if (hasLocale && (lang === "pt" || lang === "en")) { where.push("locale = ?"); binds.push(lang); }
+if (state && c.publishField) {
+  if (c.publishField === "status") {
+    if (state === "scheduled") where.push("status = 'published' AND published_at > strftime('%Y-%m-%d %H:%M:%S','now')");
+    else { where.push("status = ?"); binds.push(state === "on" ? "published" : "draft"); }
+  } else { where.push(`${c.publishField} = ?`); binds.push(state === "on" ? 1 : 0); }
+}
+const searchCol = c.columns[0].name === "year" ? c.columns[1].name : c.columns[0].name;
+if (q) { where.push(`${searchCol} LIKE ?`); binds.push(`%${q}%`); }
+const W = where.length ? `WHERE ${where.join(" AND ")}` : "";
+
+const [rows, total] = await db().batch<any>([
+  db().prepare(`SELECT * FROM ${c.table} ${W} ORDER BY ${c.order} LIMIT ${PER} OFFSET ${(page - 1) * PER}`).bind(...binds),
+  db().prepare(`SELECT COUNT(*) AS n FROM ${c.table} ${W}`).bind(...binds),
+]);
+const count = total.results[0]?.n ?? 0;
+
+const link = (patch: Record<string, string>) => {
+  const u = new URL(Astro.url);
+  for (const [k, v] of Object.entries(patch)) v ? u.searchParams.set(k, v) : u.searchParams.delete(k);
+  u.searchParams.delete("page");
+  return u.pathname + u.search;
+};
+const fmtDate = (s: string | null) => (s ? utcToBrtInput(s).replace("T", " ") : "—");
+const now = new Date().toISOString().slice(0, 19).replace("T", " ");
+const statusOf = (r: any) => (r.status === "published" && r.published_at > now ? "scheduled" : r.status);
+const STATUS_PT: Record<string, string> = { draft: "rascunho", published: "publicado", scheduled: "agendado", sending: "enviando", sent: "enviada", failed: "falhou" };
+const linkIdx = Math.max(0, c.columns.findIndex((x) => !x.kind));
+const saved = Astro.url.searchParams.get("deleted");
+---
+<Admin title={c.label} section={c.key}>
+  <header class="adm-head">
+    <div>
+      <p class="crumb">painel / {c.key}</p>
+      <h1>{c.label}</h1>
+    </div>
+    <div class="adm-actions">
+      <a class="btn btn--solid btn--sm" href={`/admin/c/${c.key}/new`}>Novo {c.singular}</a>
+    </div>
+  </header>
+
+  {saved && <p class="adm-note adm-note--ok">Registro excluído.</p>}
+
+  <div class="adm-filters">
+    <form method="get" role="search">
+      <input class="input" type="search" name="q" value={q} placeholder={`Buscar em ${c.columns.find((x) => x.name === searchCol)?.label.toLowerCase()}`} />
+      {lang && <input type="hidden" name="lang" value={lang} />}
+      {state && <input type="hidden" name="state" value={state} />}
+    </form>
+    {hasLocale && (
+      <span>
+        <a href={link({ lang: "" })} aria-current={String(!lang)}>todos</a> ·
+        <a href={link({ lang: "pt" })} aria-current={String(lang === "pt")}>PT</a> ·
+        <a href={link({ lang: "en" })} aria-current={String(lang === "en")}>EN</a>
+      </span>
+    )}
+    {c.publishField && (
+      <span>
+        <a href={link({ state: "" })} aria-current={String(!state)}>qualquer status</a> ·
+        <a href={link({ state: "on" })} aria-current={String(state === "on")}>{c.publishField === "active" ? "ativas" : "publicados"}</a> ·
+        <a href={link({ state: "off" })} aria-current={String(state === "off")}>{c.publishField === "active" ? "inativas" : "rascunhos"}</a>
+        {c.publishField === "status" && <> · <a href={link({ state: "scheduled" })} aria-current={String(state === "scheduled")}>agendados</a></>}
+      </span>
+    )}
+    <span class="mono" style="margin-left:auto;color:var(--muted);font-family:var(--font-mono);font-size:.75rem">{count} {count === 1 ? "registro" : "registros"}</span>
+  </div>
+
+  {rows.results.length ? (
+    <table class="adm-table">
+      <thead><tr>{c.columns.map((col) => <th>{col.label}</th>)}<th></th></tr></thead>
+      <tbody>
+        {rows.results.map((r: any) => (
+          <tr>
+            {c.columns.map((col, i) => {
+              const v = r[col.name];
+              let cell: any = v ?? "—";
+              if (col.kind === "status") { const s = statusOf(r); cell = <span class={`pill pill--${s}`}>{STATUS_PT[s] ?? s}</span>; }
+              else if (col.kind === "bool") cell = <span class={`pill ${v ? "pill--yes" : ""}`}>{v ? "sim" : "não"}</span>;
+              else if (col.kind === "locale") cell = <span class="pill pill--lang">{String(v).toUpperCase()}</span>;
+              else if (col.kind === "date") cell = <span class="mono">{fmtDate(v)}</span>;
+              else if (col.kind === "mono") cell = <span class="mono">{v || "—"}</span>;
+              return i === linkIdx
+                ? <td class="clip"><a href={`/admin/c/${c.key}/${r.id}`}>{String(cell).slice(0, 120) || "(sem título)"}</a></td>
+                : <td class={col.name === "body_md" ? "clip" : ""}>{typeof cell === "string" ? cell.slice(0, 120) : cell}</td>;
+            })}
+            <td class="num">
+              {c.publicPath && (r.status === "published" || r.published === 1) && <a href={c.publicPath(r)} target="_blank" rel="noopener" title="Ver no site">↗</a>}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  ) : (
+    <p class="adm-note adm-note--info">Nenhum registro{q || lang || state ? " com esses filtros" : ""}. <a href={`/admin/c/${c.key}/new`}>Criar {c.singular}</a>.</p>
+  )}
+
+  {count > PER && (
+    <nav class="adm-filters" style="margin-top:1.5rem">
+      {page > 1 && <a href={`?${new URLSearchParams({ ...Object.fromEntries(Astro.url.searchParams), page: String(page - 1) })}`}>← anterior</a>}
+      <span class="mono">página {page} de {Math.ceil(count / PER)}</span>
+      {page * PER < count && <a href={`?${new URLSearchParams({ ...Object.fromEntries(Astro.url.searchParams), page: String(page + 1) })}`}>próxima →</a>}
+    </nav>
+  )}
+</Admin>

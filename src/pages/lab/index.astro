@@ -1,0 +1,34 @@
+---
+import Base from "~/layouts/Base.astro";
+import ProjectIndex from "~/components/ProjectIndex.astro";
+import { useT, type Locale } from "~/i18n";
+
+const locale = Astro.locals.locale as Locale;
+const t = useT(locale);
+const filtered = [...Astro.url.searchParams.keys()].length > 0;
+---
+<Base title={t("lab.title")} description={t("lab.lede")} noindex={filtered} bodyClass="is-lab">
+  <header class="lab-head page graph-paper">
+    <p class="lab-head__path mono">~/lab $ ls -la</p>
+    <h1 class="lab-head__title">Arthur<br /><span>Lab</span></h1>
+    <p class="lab-head__lede">{t("lab.lede")}</p>
+  </header>
+  <section class="page"><ProjectIndex kind="lab" emptyText={t("lab.empty")} /></section>
+</Base>
+
+<style>
+  /* O Lab é a bancada: papel milimetrado, tipografia mais condensada, mono em destaque. */
+  .lab-head {
+    margin-top: var(--s-5); margin-bottom: var(--s-7);
+    padding-block: var(--s-7) var(--s-7);
+    border: 1px dashed var(--rule-strong);
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: var(--s-6);
+  }
+  .lab-head__path { grid-column: 1 / -1; color: var(--accent); font-size: 0.8rem; }
+  .lab-head__title {
+    font-size: var(--step-5); font-weight: 860; font-stretch: 62%; letter-spacing: -0.02em; line-height: 0.82; text-transform: uppercase;
+  }
+  .lab-head__title span { color: transparent; -webkit-text-stroke: 1.5px var(--ink); }
+  .lab-head__lede { font-family: var(--font-mono); font-size: 0.9rem; color: var(--ink-2); max-width: 44ch; line-height: 1.6; }
+  @media (max-width: 760px) { .lab-head { grid-template-columns: 1fr; } }
+</style>

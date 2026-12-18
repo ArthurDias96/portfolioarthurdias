@@ -1,0 +1,166 @@
+---
+import Base from "~/layouts/Base.astro";
+import Icon from "./Icon.astro";
+import PostList from "./PostList.astro";
+import { env } from "cloudflare:workers";
+import { relatedPosts, listCategories, categoryName, splitList, type Post } from "~/lib/db";
+import { renderMarkdown, type TocItem } from "~/lib/markdown";
+import { formatDate, localizePath, localeMeta, useT, type Locale } from "~/i18n";
+
+interface Props { post: Post; translations: { locale: Locale; slug: string }[] }
+const { post: p, translations } = Astro.props;
+const locale = Astro.locals.locale as Locale;
+const t = useT(locale);
+const isNews = p.type === "news";
+const section = isNews ? "/news" : "/blog";
+
+// HTML gerado no momento em que o post foi salvo; renderiza só se faltar (ex.: dados de seed)
+let html = p.body_html;
+let toc: TocItem[] = JSON.parse(p.toc || "[]");
+if (!html && p.body_md) ({ html, toc } = renderMarkdown(p.body_md));
+
+const [related, cats] = await Promise.all([relatedPosts(p, 3), listCategories(p.type)]);
+const tags = splitList(p.tags);
+const origin = (env.SITE_URL || Astro.url.origin).replace(/\/$/, "");
+const url = origin + localizePath(`${section}/${p.slug}`, p.locale);
+const isScheduled = p.status === "published" && p.published_at && p.published_at > new Date().toISOString().replace("T", " ");
+const unpublished = p.status !== "published" || isScheduled;
+const alternates = translations.map((x) => ({ locale: x.locale, path: `${section}/${x.slug}` }));
+const iso = (s: string | null) => (s ? s.replace(" ", "T") + "Z" : null);
+const ld = {
+  "@context": "https://schema.org",
+  "@type": isNews ? "NewsArticle" : "BlogPosting",
+  headline: p.title,
+  description: p.seo_description || p.excerpt,
+  datePublished: iso(p.published_at),
+  dateModified: iso(p.updated_at),
+  inLanguage: localeMeta[p.locale].htmlLang,
+  mainEntityOfPage: url,
+  author: { "@type": "Person", name: "Arthur Dias", url: origin },
+  ...(p.cover_url ? { image: new URL(p.cover_url, origin).toString() } : {}),
+  ...(tags.length ? { keywords: tags.join(", ") } : {}),
+  ...(isNews && p.source_url ? { isBasedOn: p.source_url, citation: p.source_url } : {}),
+};
+const shareX = `https://x.com/intent/post?text=${encodeURIComponent(p.title)}&url=${encodeURIComponent(url)}`;
+const shareIn = `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}`;
+---
+<Base title={p.seo_title || p.title} description={p.seo_description || p.excerpt} image={p.cover_url || undefined} type="article"
+  alternates={alternates.length ? alternates : undefined} jsonLd={ld} noindex={unpublished}
+  publishedTime={iso(p.published_at)} modifiedTime={iso(p.updated_at)}>
+  <div class="progress" aria-hidden="true"><span data-progress></span></div>
+
+  <article class="art" data-article lang={p.locale !== locale ? localeMeta[p.locale].htmlLang : undefined}>
+    <header class="art__head page">
+      {unpublished && <p class="art__draft mono">{isScheduled ? `${t("blog.scheduled")} · ${formatDate(p.published_at, locale, { hour: "2-digit", minute: "2-digit" })}` : t("blog.draft")}</p>}
+      <p class="art__meta mono">
+        <a href={`${localizePath(section, locale)}?category=${p.category}`}>{categoryName(cats, p.category, locale)}</a>
+        <span>·</span>
+        <time datetime={iso(p.published_at) ?? undefined}>{formatDate(p.published_at ?? p.created_at, locale)}</time>
+        {!isNews && <><span>·</span><span>{p.reading_minutes} {t("blog.minRead")}</span></>}
+        {p.locale !== locale && <><span>·</span><span>{t("blog.otherLang")} {localeMeta[p.locale].label}</span></>}
+      </p>
+      <h1 class="art__title">{p.title}</h1>
+      {p.excerpt && <p class="art__ex">{p.excerpt}</p>}
+      {isNews && p.source_url && (
+        <p class="art__source">
+          <span class="mono">{t("news.source")}</span>
+          <a href={p.source_url} target="_blank" rel="noopener">{p.source_name || new URL(p.source_url).hostname} <Icon name="arrow-up-right" size={14} /></a>
+        </p>
+      )}
+    </header>
+
+    {p.cover_url && (
+      <figure class="page art__cover"><img src={p.cover_url} alt={p.cover_alt} loading="eager" decoding="async" /></figure>
+    )}
+
+    <div class="page art__grid">
+      <aside class="art__aside">
+        {toc.length > 1 && (
+          <nav class="toc" aria-label={t("blog.toc")}>
+            <p class="toc__h">{t("blog.toc")}</p>
+            <ol>{toc.map((i) => <li class:list={[`d${i.depth}`]}><a href={`#${i.id}`}>{i.text}</a></li>)}</ol>
+          </nav>
+        )}
+      </aside>
+      <div class="prose art__body" set:html={html} />
+    </div>
+
+    <footer class="page art__foot">
+      {tags.length > 0 && (
+        <p class="art__tags"><span class="mono muted">{t("blog.tags")}</span>
+          {tags.map((tg) => <a href={`${localizePath(section, locale)}?tag=${encodeURIComponent(tg.toLowerCase())}`}>#{tg}</a>)}
+        </p>
+      )}
+      <div class="art__share">
+        <span class="mono muted">{t("blog.share")}</span>
+        <button type="button" class="btn btn--line btn--sm" data-copy data-copy-text={url} data-copied-label={t("blog.copied")}>{t("blog.copyLink")}</button>
+        <a class="btn btn--line btn--sm" href={shareIn} target="_blank" rel="noopener"><Icon name="linkedin" size={14} /> LinkedIn</a>
+        <a class="btn btn--line btn--sm" href={shareX} target="_blank" rel="noopener">X</a>
+      </div>
+    </footer>
+  </article>
+
+  {related.length > 0 && (
+    <section class="page ruled">
+      <div class="rail"><b>{t("blog.related")}</b></div>
+      <PostList posts={related} categories={cats} />
+    </section>
+  )}
+</Base>
+
+<script>
+  // Destaca no índice a seção que está sendo lida
+  const links = [...document.querySelectorAll<HTMLAnchorElement>(".toc a")];
+  if (links.length && "IntersectionObserver" in window) {
+    const map = new Map(links.map((a) => [decodeURIComponent(a.hash.slice(1)), a]));
+    const io = new IntersectionObserver((entries) => {
+      for (const e of entries) if (e.isIntersecting) {
+        links.forEach((l) => l.removeAttribute("aria-current"));
+        map.get(e.target.id)?.setAttribute("aria-current", "true");
+      }
+    }, { rootMargin: "-20% 0px -70% 0px" });
+    document.querySelectorAll(".art__body h2[id], .art__body h3[id]").forEach((h) => io.observe(h));
+  }
+</script>
+
+<style>
+  .progress { position: fixed; top: var(--header-h); left: 0; right: 0; height: 2px; z-index: 39; pointer-events: none; }
+  .progress span { display: block; height: 100%; background: var(--accent); transform-origin: 0 50%; transform: scaleX(0); }
+
+  .art__head { padding-top: clamp(2rem, 5vw, 4.5rem); padding-bottom: var(--s-6); max-width: calc(var(--page)); }
+  .art__head > * { max-width: 900px; margin-inline: auto; }
+  .art__draft { color: var(--signal); font-size: 0.75rem; margin-bottom: var(--s-4); }
+  .art__meta { display: flex; flex-wrap: wrap; gap: 0.5rem; font-size: 0.74rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .art__meta a:hover { color: var(--accent); }
+  .art__title { margin-top: var(--s-5); font-size: clamp(2.2rem, 1.3rem + 3.6vw, 4.6rem); font-weight: 780; font-stretch: 106%; letter-spacing: -0.04em; line-height: 0.98; }
+  .art__ex { margin-top: var(--s-5); font-family: var(--font-serif); font-size: var(--step-2); line-height: 1.38; color: var(--ink-2); letter-spacing: -0.01em; }
+  .art__source { margin-top: var(--s-5); display: flex; gap: 0.8rem; align-items: baseline; border-left: 2px solid var(--signal); padding-left: 0.9rem; }
+  .art__source .mono { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+  .art__source a { display: inline-flex; gap: 0.3rem; align-items: center; font-weight: 600; }
+  .art__source a:hover { color: var(--accent); }
+  .art__cover { margin-bottom: var(--s-6); }
+  .art__cover img { width: 100%; max-height: 640px; object-fit: cover; border: 1px solid var(--rule); }
+
+  .art__grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, var(--measure)) minmax(0, 1fr); gap: var(--s-6); border-top: 1px solid var(--rule); padding-top: var(--s-6); }
+  .art__body { grid-column: 2; }
+  .art__aside { grid-column: 1; }
+  .toc { position: sticky; top: calc(var(--header-h) + 1.5rem); font-size: 0.85rem; max-width: 15rem; margin-left: auto; }
+  .toc__h { font-family: var(--font-mono); font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--faint); margin-bottom: 0.6rem; }
+  .toc ol { list-style: none; padding: 0; display: grid; gap: 0.4rem; border-left: 1px solid var(--rule); }
+  .toc a { display: block; padding-left: 0.8rem; color: var(--muted); line-height: 1.35; margin-left: -1px; border-left: 1px solid transparent; transition: color var(--dur) var(--ease); }
+  .toc .d3 a { padding-left: 1.6rem; font-size: 0.8rem; }
+  .toc a:hover { color: var(--ink); }
+  .toc a[aria-current] { color: var(--ink); border-left-color: var(--accent); }
+  @media (max-width: 1100px) {
+    .art__grid { grid-template-columns: minmax(0, 1fr); }
+    .art__body, .art__aside { grid-column: 1; }
+    .art__body { margin-inline: auto; width: 100%; }
+    .toc { position: static; max-width: none; margin: 0 auto; max-width: var(--measure); }
+  }
+
+  .art__foot { max-width: calc(var(--measure) + 2 * var(--gutter)); margin-top: var(--s-7); display: grid; gap: var(--s-5); }
+  .art__tags { display: flex; flex-wrap: wrap; gap: 0.4rem 0.9rem; align-items: baseline; font-size: 0.92rem; }
+  .art__tags .mono, .art__share .mono { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.08em; margin-right: 0.3rem; }
+  .art__tags a { color: var(--accent); }
+  .art__share { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; border-top: 1px solid var(--rule); padding-top: var(--s-5); }
+</style>

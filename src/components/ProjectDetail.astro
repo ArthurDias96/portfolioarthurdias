@@ -1,0 +1,119 @@
+---
+import Base from "~/layouts/Base.astro";
+import Icon from "./Icon.astro";
+import { listProjects, listCategories, categoryName, splitList, type Project } from "~/lib/db";
+import { md, plainText } from "~/lib/markdown";
+import { localizePath, useT, type Locale } from "~/i18n";
+
+interface Props { kind: "case" | "lab"; project: Project; translations: { locale: Locale; slug: string }[] }
+const { kind, project: p, translations } = Astro.props;
+const locale = Astro.locals.locale as Locale;
+const t = useT(locale);
+const section = kind === "lab" ? "/lab" : "/projects";
+
+const [siblings, cats] = await Promise.all([listProjects(kind, locale), listCategories("project")]);
+const idx = siblings.findIndex((s) => s.translation_group === p.translation_group);
+const next = siblings.length > 1 ? siblings[(idx + 1) % siblings.length] : null;
+
+const blocks = [
+  ["context_md", "projects.context"], ["problem_md", "projects.problem"], ["solution_md", "projects.solution"],
+  ["architecture_md", "projects.architecture"], ["role_md", "projects.role"], ["challenges_md", "projects.challenges"],
+  ["results_md", "projects.results"],
+] as const;
+const present = blocks.filter(([k]) => p[k]?.trim());
+const gallery = splitList(p.gallery.replace(/\n/g, ","));
+const stack = splitList(p.stack);
+const alternates = translations.map((x) => ({ locale: x.locale, path: `${section}/${x.slug}` }));
+const description = p.summary || plainText(p.context_md, 160);
+const ld = {
+  "@context": "https://schema.org",
+  "@type": "CreativeWork",
+  name: p.title,
+  description,
+  author: { "@id": `${(Astro.site?.toString() ?? "").replace(/\/$/, "")}/#person` },
+  keywords: stack.join(", "),
+  ...(p.year ? { dateCreated: p.year } : {}),
+  ...(p.url_live ? { url: p.url_live } : {}),
+  inLanguage: p.locale === "en" ? "en-US" : "pt-BR",
+};
+---
+<Base title={p.title} description={description} image={p.cover_url || undefined} type="article" alternates={alternates.length ? alternates : undefined} jsonLd={ld} noindex={!p.published}>
+  <article class="case">
+    <header class="case__head page">
+      <a class="case__back mono" href={localizePath(section, locale)}>← {kind === "lab" ? t("lab.title") : t("projects.back")}</a>
+      {!p.published && <p class="draft-note">{t("blog.draft")}</p>}
+      <h1 class="display case__title">{p.title}</h1>
+      <p class="case__summary">{p.summary}</p>
+
+      <dl class="case__spec">
+        <div><dt>{t("projects.filter.status")}</dt><dd><span class:list={["tag", { "tag--live": p.status === "building", "tag--ok": p.status === "live" }]}>{t(`projects.status.${p.status}` as any)}</span></dd></div>
+        {p.year && <div><dt>{t("projects.year")}</dt><dd>{p.year}</dd></div>}
+        {p.category && <div><dt>{t("projects.filter.category")}</dt><dd>{categoryName(cats, p.category, locale)}</dd></div>}
+        {stack.length > 0 && <div class="case__spec-stack"><dt>{t("projects.stack")}</dt><dd class="stack-list">{stack.map((s) => <span>{s}</span>)}</dd></div>}
+        {(p.url_live || p.url_repo) && (
+          <div class="case__links">
+            {p.url_live && !p.confidential && <a class="btn btn--solid btn--sm" href={p.url_live} target="_blank" rel="noopener">{t("projects.live")} <Icon name="arrow-up-right" size={14} /></a>}
+            {p.url_repo && <a class="btn btn--line btn--sm" href={p.url_repo} target="_blank" rel="noopener"><Icon name="github" size={14} /> {t("projects.repo")}</a>}
+          </div>
+        )}
+      </dl>
+    </header>
+
+    {p.cover_url && (
+      <figure class="page case__cover"><div class="crop"><img src={p.cover_url} alt={p.title} loading="eager" decoding="async" /></div></figure>
+    )}
+
+    {p.confidential ? <p class="page case__nda mono">{t("projects.confidential")}</p> : null}
+
+    {present.map(([k, label], i) => (
+      <section class="page ruled">
+        <div class="rail"><b>{String(i + 1).padStart(2, "0")}</b>{t(label)}</div>
+        <div class="prose" set:html={md(p[k])} />
+      </section>
+    ))}
+
+    {gallery.length > 0 && (
+      <section class="page ruled">
+        <div class="rail"><b>{t("projects.gallery")}</b>{gallery.length}</div>
+        <div class="gallery">{gallery.map((src, i) => <figure class="crop"><img src={src} alt={`${p.title} — ${i + 1}`} loading="lazy" decoding="async" /></figure>)}</div>
+      </section>
+    )}
+
+    {next && next.slug !== p.slug && (
+      <nav class="page case__next" aria-label={t("projects.next")}>
+        <a href={localizePath(`${section}/${next.slug}`, locale)}>
+          <span class="mono muted">{t("projects.next")} →</span>
+          <span class="case__next-title">{next.title}</span>
+        </a>
+      </nav>
+    )}
+  </article>
+</Base>
+
+<style>
+  .case__head { padding-top: clamp(2rem, 5vw, 4rem); padding-bottom: var(--s-7); }
+  .case__back { font-size: 0.75rem; color: var(--muted); }
+  .case__back:hover { color: var(--accent); }
+  .draft-note { margin-top: var(--s-4); font-family: var(--font-mono); font-size: 0.75rem; color: var(--signal); }
+  .case__title { margin-top: var(--s-6); font-size: clamp(2.8rem, 1.5rem + 6vw, 7.5rem); max-width: 14ch; }
+  .case__summary { margin-top: var(--s-5); font-family: var(--font-serif); font-size: var(--step-2); line-height: 1.35; max-width: 34ch; color: var(--ink-2); letter-spacing: -0.01em; }
+  .case__spec {
+    margin-top: var(--s-7); display: flex; flex-wrap: wrap; gap: var(--s-5) var(--s-7); align-items: flex-end;
+    border-top: 1px solid var(--rule); padding-top: var(--s-4);
+  }
+  .case__spec dt { font-family: var(--font-mono); font-size: 0.64rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--faint); }
+  .case__spec dd { margin-top: 0.3rem; font-size: 0.95rem; }
+  .case__spec-stack { max-width: 28rem; }
+  .case__links { margin-left: auto; display: flex; gap: 0.5rem; }
+  .case__cover { margin-bottom: var(--s-7); }
+  .case__cover img { width: 100%; border: 1px solid var(--rule); }
+  .case__nda { font-size: 0.78rem; color: var(--signal); margin-bottom: var(--s-5); }
+  .gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-6); }
+  .gallery img { width: 100%; border: 1px solid var(--rule); }
+  @media (max-width: 700px) { .gallery { grid-template-columns: 1fr; } .case__links { margin-left: 0; } }
+  .case__next { border-top: 3px solid var(--ink); margin-top: var(--s-6); }
+  .case__next a { display: grid; gap: 0.5rem; padding-block: var(--s-6); }
+  .case__next .mono { font-size: 0.75rem; }
+  .case__next-title { font-size: var(--step-4); font-weight: 780; font-stretch: 112%; letter-spacing: -0.04em; line-height: 1; transition: color var(--dur) var(--ease); }
+  .case__next a:hover .case__next-title { color: var(--accent); }
+</style>

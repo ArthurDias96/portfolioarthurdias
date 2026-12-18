@@ -1,0 +1,28 @@
+---
+import Base from "~/layouts/Base.astro";
+import { getPublicIssue } from "~/lib/db";
+import { formatDate, localizePath, useT, type Locale } from "~/i18n";
+
+const locale = Astro.locals.locale as Locale;
+const t = useT(locale);
+const issue = await getPublicIssue(Astro.params.slug!);
+if (!issue) return Astro.rewrite("/404");
+---
+<Base title={issue.subject} description={issue.preheader} type="article">
+  <article class="page issue">
+    <p class="mono issue__meta">
+      <a href={localizePath("/newsletter", locale)}>Arthur's Tech Brief</a> · Nº {issue.id} · {formatDate(issue.sent_at, locale)}
+    </p>
+    <h1 class="issue__title">{issue.subject}</h1>
+    <div class="prose issue__body" set:html={issue.body_html} />
+    <p class="issue__cta"><a class="btn btn--solid" href={localizePath("/newsletter", locale)}>{t("nl.submit")}</a></p>
+  </article>
+</Base>
+<style>
+  .issue { max-width: calc(var(--measure) + 2 * var(--gutter)); padding-top: clamp(2rem, 5vw, 4rem); }
+  .issue__meta { font-size: 0.74rem; color: var(--muted); border-top: 3px solid var(--ink); padding-top: 0.7rem; }
+  .issue__meta a:hover { color: var(--accent); }
+  .issue__title { margin-top: var(--s-5); font-family: var(--font-serif); font-size: var(--step-4); letter-spacing: -0.035em; line-height: 1; font-stretch: normal; }
+  .issue__body { margin-top: var(--s-6); }
+  .issue__cta { margin-top: var(--s-7); }
+</style>

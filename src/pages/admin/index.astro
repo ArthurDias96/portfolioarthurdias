@@ -1,0 +1,99 @@
+---
+import Admin from "~/layouts/Admin.astro";
+import { env } from "cloudflare:workers";
+import { db } from "~/lib/db";
+import { utcToBrtInput } from "~/lib/admin/save";
+import { emailConfigured } from "~/lib/newsletter";
+import { aiConfigured } from "~/lib/ai";
+import { turnstileEnabled } from "~/lib/guard";
+
+const D = db();
+const [stats, drafts, recentMsgs, scheduled] = await D.batch<any>([
+  D.prepare(`SELECT
+    (SELECT COUNT(DISTINCT translation_group) FROM posts WHERE type='article' AND status='published') AS articles,
+    (SELECT COUNT(DISTINCT translation_group) FROM posts WHERE type='news' AND status='published') AS news,
+    (SELECT COUNT(*) FROM posts WHERE status='draft') AS drafts,
+    (SELECT COUNT(DISTINCT translation_group) FROM projects WHERE published=1 AND kind='case') AS projects,
+    (SELECT COUNT(*) FROM subscribers WHERE status='confirmed') AS subs,
+    (SELECT COUNT(*) FROM subscribers WHERE status='pending') AS pending,
+    (SELECT COUNT(*) FROM subscribers WHERE status='confirmed' AND confirmed_at >= datetime('now','-30 days')) AS subs30,
+    (SELECT COUNT(*) FROM messages WHERE is_read=0) AS unread,
+    (SELECT COUNT(*) FROM news_inbox WHERE status='new') AS inbox`),
+  D.prepare(`SELECT 'articles' AS c, id, title, updated_at FROM posts WHERE status='draft' AND type='article'
+    UNION ALL SELECT 'news', id, title, updated_at FROM posts WHERE status='draft' AND type='news'
+    UNION ALL SELECT CASE kind WHEN 'lab' THEN 'lab' ELSE 'projects' END, id, title, updated_at FROM projects WHERE published=0
+    UNION ALL SELECT 'campaigns', id, subject, updated_at FROM campaigns WHERE status='draft'
+    ORDER BY updated_at DESC LIMIT 8`),
+  D.prepare(`SELECT id, name, subject, created_at, is_read FROM messages ORDER BY created_at DESC LIMIT 5`),
+  D.prepare(`SELECT 'articles' AS c, id, title, published_at AS at FROM posts WHERE status='published' AND type='article' AND published_at > strftime('%Y-%m-%d %H:%M:%S','now')
+    UNION ALL SELECT 'news', id, title, published_at FROM posts WHERE status='published' AND type='news' AND published_at > strftime('%Y-%m-%d %H:%M:%S','now')
+    UNION ALL SELECT 'campaigns', id, subject, scheduled_at FROM campaigns WHERE status='scheduled'
+    ORDER BY at LIMIT 6`),
+]);
+const s = stats.results[0];
+const when = (v: string) => utcToBrtInput(v).replace("T", " ");
+
+// Estado real das integrações: nada aparece como "ativo" sem a credencial correspondente.
+const checks = [
+  { ok: !!env.DB, label: "Banco D1 conectado" },
+  { ok: !!env.MEDIA, label: "Biblioteca de mídia (R2)", hint: "binding MEDIA" },
+  { ok: emailConfigured(), label: "Envio de e-mail (Resend)", hint: "RESEND_API_KEY + NEWSLETTER_FROM" },
+  { ok: !!env.RESEND_WEBHOOK_SECRET, label: "Webhook do Resend (métricas e bounces)", hint: "RESEND_WEBHOOK_SECRET" },
+  { ok: turnstileEnabled(), label: "Turnstile nos formulários", hint: "TURNSTILE_SITE_KEY + TURNSTILE_SECRET" },
+  { ok: aiConfigured(), label: "Rascunhos de notícia com IA", hint: "ANTHROPIC_API_KEY" },
+  { ok: !!env.CF_ANALYTICS_TOKEN, label: "Cloudflare Web Analytics", hint: "CF_ANALYTICS_TOKEN" },
+  { ok: !!env.GITHUB_TOKEN, label: "Token do GitHub (limite maior da API)", hint: "GITHUB_TOKEN — opcional" },
+];
+---
+<Admin title="Painel" section="dashboard">
+  <header class="adm-head">
+    <div><p class="crumb">painel</p><h1>Mesa de trabalho</h1></div>
+    <div class="adm-actions">
+      <a class="btn btn--line btn--sm" href="/admin/c/articles/new">Novo artigo</a>
+      <a class="btn btn--line btn--sm" href="/admin/c/now/new">Atualizar /now</a>
+      <a class="btn btn--line btn--sm" href="/admin/c/campaigns/new">Nova campanha</a>
+    </div>
+  </header>
+
+  <div class="adm-stats">
+    <a class="adm-stat" href="/admin/c/articles?state=on"><b>{s.articles}</b><span>artigos</span></a>
+    <a class="adm-stat" href="/admin/c/news?state=on"><b>{s.news}</b><span>notícias</span></a>
+    <a class="adm-stat" href="/admin/c/projects"><b>{s.projects}</b><span>projetos no ar</span></a>
+    <a class="adm-stat" href="/admin/subscribers?status=confirmed"><b>{s.subs}</b><span>inscritos</span><small>+{s.subs30} em 30 dias · {s.pending} pendentes</small></a>
+    <a class="adm-stat" href="/admin/messages"><b>{s.unread}</b><span>mensagens novas</span></a>
+    <a class="adm-stat" href="/admin/news-inbox"><b>{s.inbox}</b><span>itens para curadoria</span></a>
+  </div>
+
+  <div class="adm-cols">
+    <section>
+      <h2 class="adm-h2">Rascunhos <a href="/admin/c/articles?state=off">todos</a></h2>
+      {drafts.results.length ? (
+        <ul class="adm-list">
+          {drafts.results.map((d: any) => <li><a href={`/admin/c/${d.c}/${d.id}`}>{d.title}</a><span class="meta">{d.c} · {when(d.updated_at)}</span></li>)}
+        </ul>
+      ) : <p class="help">Nenhum rascunho.</p>}
+
+      <h2 class="adm-h2" style="margin-top:2rem">Agendados</h2>
+      {scheduled.results.length ? (
+        <ul class="adm-list">
+          {scheduled.results.map((d: any) => <li><a href={`/admin/c/${d.c}/${d.id}`}>{d.title}</a><span class="meta">{when(d.at)}</span></li>)}
+        </ul>
+      ) : <p class="help">Nada agendado.</p>}
+    </section>
+
+    <section>
+      <h2 class="adm-h2">Mensagens <a href="/admin/messages">caixa</a></h2>
+      {recentMsgs.results.length ? (
+        <ul class="adm-list">
+          {recentMsgs.results.map((m: any) => <li><a href={`/admin/messages#m${m.id}`} style={m.is_read ? "" : "font-weight:600"}>{m.name}{m.subject ? ` — ${m.subject}` : ""}</a><span class="meta">{when(m.created_at)}</span></li>)}
+        </ul>
+      ) : <p class="help">Nenhuma mensagem ainda.</p>}
+
+      <h2 class="adm-h2" style="margin-top:2rem">Integrações</h2>
+      <ul class="adm-checks">
+        {checks.map((c) => <li class={c.ok ? "ok" : ""}>{c.label}{!c.ok && c.hint && <> — <code>{c.hint}</code></>}</li>)}
+      </ul>
+      <p class="help" style="color:var(--faint);font-size:.78rem;margin-top:.75rem">Configuração em docs/DEPLOY.md.</p>
+    </section>
+  </div>
+</Admin>

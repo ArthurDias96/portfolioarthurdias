@@ -1,0 +1,78 @@
+---
+import Base from "~/layouts/Base.astro";
+import NewsletterForm from "~/components/NewsletterForm.astro";
+import { listPublicIssues } from "~/lib/db";
+import { formatDate, localizePath, useT, type Locale } from "~/i18n";
+
+const locale = Astro.locals.locale as Locale;
+const t = useT(locale);
+const issues = await listPublicIssues();
+const en = locale === "en";
+---
+<Base title={t("nl.name")} description={t("nl.pitch")}>
+  <section class="page nl">
+    <header class="nl__mast">
+      <p class="mono nl__line"><span>{t("nl.title")}</span><span>{issues.length} {en ? "issues" : "edições"}</span></p>
+      <h1 class="nl__title">Arthur's<br />Tech Brief</h1>
+      <p class="nl__tag">{en ? "Technology, code, AI and the ideas shaping what comes next." : "Tecnologia, código, inteligência artificial e as ideias que estão construindo o futuro."}</p>
+    </header>
+
+    <div class="nl__grid">
+      <div class="nl__about">
+        <p class="nl__pitch">{t("nl.pitch")}</p>
+        <ul class="nl__promises mono">
+          <li>{en ? "Double opt-in: nothing is sent until you confirm." : "Double opt-in: nada é enviado sem sua confirmação."}</li>
+          <li>{en ? "One-click unsubscribe in every email." : "Descadastro com um clique em todo e-mail."}</li>
+          <li>{en ? "Your email is never shared or sold." : "Seu e-mail nunca é compartilhado ou vendido."}</li>
+        </ul>
+      </div>
+      <div class="nl__form"><NewsletterForm id="nl-page" /></div>
+    </div>
+  </section>
+
+  <section class="page ruled" aria-labelledby="arch-h">
+    <div class="rail"><b id="arch-h">{t("nl.archive")}</b></div>
+    {issues.length ? (
+      <ol class="issues">
+        {issues.map((i) => (
+          <li><a href={localizePath(`/newsletter/${i.slug}`, locale)}>
+            <span class="mono muted">Nº {i.id}</span>
+            <span class="issues__t">{i.subject}</span>
+            <span class="mono muted">{formatDate(i.sent_at, locale)}</span>
+          </a></li>
+        ))}
+      </ol>
+    ) : <p class="empty">{t("nl.archive.empty")}</p>}
+  </section>
+
+  <section class="page ruled ruled--tight" id="privacidade">
+    <div class="rail"><b>{t("nl.privacy")}</b>LGPD</div>
+    <div class="privacy">
+      {en ? (
+        <p>I store your name (optional), email, chosen interests, the consent text you accepted and when you accepted it. That is used only to send this newsletter, through Resend. You can unsubscribe through the link in any email; to have your data deleted entirely, <a class="link" href={localizePath("/contact", locale)}>write to me</a>.</p>
+      ) : (
+        <p>Guardo seu nome (opcional), e-mail, os interesses escolhidos, o texto de consentimento aceito e quando você aceitou. Esses dados servem apenas para enviar esta newsletter, pelo serviço Resend. Você pode cancelar pelo link em qualquer e-mail; para excluir seus dados por completo, <a class="link" href={localizePath("/contact", locale)}>me escreva</a>.</p>
+      )}
+    </div>
+  </section>
+</Base>
+
+<style>
+  .nl { padding-top: clamp(2rem, 5vw, 4rem); }
+  .nl__mast { border-top: 3px solid var(--ink); border-bottom: 1px solid var(--ink); padding-block: 0.7rem var(--s-6); text-align: center; }
+  .nl__line { display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+  .nl__title { margin-top: var(--s-5); font-family: var(--font-serif); font-size: clamp(3rem, 1rem + 8vw, 8rem); font-weight: 720; letter-spacing: -0.045em; line-height: 0.86; font-stretch: normal; }
+  .nl__tag { margin-top: var(--s-5); font-family: var(--font-serif); font-style: italic; font-size: var(--step-1); color: var(--ink-2); }
+  .nl__grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: var(--s-8); padding-block: var(--s-7); }
+  @media (max-width: 900px) { .nl__grid { grid-template-columns: 1fr; gap: var(--s-6); } }
+  .nl__pitch { font-family: var(--font-serif); font-size: var(--step-1); line-height: 1.55; }
+  .nl__promises { list-style: none; padding: 0; margin-top: var(--s-5); display: grid; gap: 0.5rem; font-size: 0.76rem; color: var(--muted); }
+  .nl__promises li::before { content: "— "; color: var(--faint); }
+  .issues { list-style: none; padding: 0; border-top: 1px solid var(--rule); }
+  .issues a { display: grid; grid-template-columns: 4rem 1fr auto; gap: var(--s-4); padding-block: var(--s-4); border-bottom: 1px solid var(--rule); align-items: baseline; }
+  .issues .mono { font-size: 0.74rem; }
+  .issues__t { font-weight: 620; font-size: 1.08rem; }
+  .issues a:hover .issues__t { color: var(--accent); }
+  .empty { font-family: var(--font-serif); font-style: italic; color: var(--muted); }
+  .privacy { max-width: 64ch; color: var(--ink-2); font-size: 0.95rem; }
+</style>

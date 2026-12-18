@@ -1,0 +1,104 @@
+---
+/**
+ * Curadoria do Tech News: itens lidos dos feeds RSS ficam aqui. Daqui saem RASCUNHOS
+ * (com IA, se configurada, ou em branco) — nunca publicações automáticas.
+ * Todo rascunho já nasce com fonte e link originais preenchidos.
+ */
+import Admin from "~/layouts/Admin.astro";
+import { db, nowSql } from "~/lib/db";
+import { utcToBrtInput, saveRow } from "~/lib/admin/save";
+import { getCollection } from "~/lib/admin/collections";
+import { ingestSource } from "~/lib/feeds";
+import { aiConfigured, draftNewsFromItem } from "~/lib/ai";
+import { slugify } from "~/lib/markdown";
+
+let flash = "";
+let error = "";
+
+async function uniqueSlug(base: string) {
+  let slug = slugify(base).slice(0, 80) || "noticia";
+  for (let i = 2; await db().prepare("SELECT 1 FROM posts WHERE type='news' AND locale='pt' AND slug = ?").bind(slug).first(); i++) slug = `${slugify(base).slice(0, 76)}-${i}`;
+  return slug;
+}
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const action = String(form.get("_action"));
+  const id = Number(form.get("id"));
+  try {
+    if (action === "ingest_all") {
+      const { results } = await db().prepare("SELECT id, url FROM news_sources WHERE active = 1").all<{ id: number; url: string }>();
+      let n = 0;
+      for (const s of results) n += await ingestSource(s);
+      flash = results.length ? `${n} itens lidos de ${results.length} fontes ativas (duplicados são ignorados).` : "Nenhuma fonte ativa. Ative em Fontes RSS.";
+    } else if (action === "dismiss" || action === "restore") {
+      await db().prepare("UPDATE news_inbox SET status = ? WHERE id = ?").bind(action === "dismiss" ? "dismissed" : "new", id).run();
+    } else if (action === "draft" || action === "draft_ai") {
+      const item = await db().prepare("SELECT i.*, s.name AS source_name, s.category AS source_category FROM news_inbox i LEFT JOIN news_sources s ON s.id = i.source_id WHERE i.id = ?").bind(id).first<any>();
+      if (!item) throw new Error("Item não encontrado.");
+      let draft = { title: item.title, excerpt: "", body_md: `> Rascunho criado a partir de: ${item.title}\n\nEscreva aqui o resumo com suas palavras e por que isso importa.\n` };
+      if (action === "draft_ai") draft = await draftNewsFromItem({ title: item.title, url: item.url, snippet: item.snippet, source: item.source_name ?? "" });
+      const c = getCollection("news")!;
+      const postId = await saveRow(c, null, {
+        title: draft.title.slice(0, 200), slug: await uniqueSlug(draft.title), locale: "pt", status: "draft", published_at: null,
+        category: item.source_category ?? "", tags: "", featured: 0, excerpt: draft.excerpt.slice(0, 400), body_md: draft.body_md,
+        source_name: item.source_name ?? new URL(item.url).hostname, source_url: item.url, cover_url: "", cover_alt: "", seo_title: "", seo_description: "",
+      });
+      await db().prepare("UPDATE news_inbox SET status = 'drafted', post_id = ? WHERE id = ?").bind(postId, id).run();
+      return Astro.redirect(`/admin/c/news/${postId}?saved=1`, 303);
+    }
+  } catch (err) {
+    error = (err as Error).message;
+  }
+}
+
+const view = Astro.url.searchParams.get("view") === "dismissed" ? "dismissed" : Astro.url.searchParams.get("view") === "drafted" ? "drafted" : "new";
+const [items, sources] = await db().batch<any>([
+  db().prepare(`SELECT i.*, s.name AS source_name FROM news_inbox i LEFT JOIN news_sources s ON s.id = i.source_id WHERE i.status = ? ORDER BY COALESCE(i.published_at, i.created_at) DESC LIMIT 100`).bind(view),
+  db().prepare(`SELECT COUNT(*) AS total, SUM(active) AS active FROM news_sources`),
+]);
+const src = sources.results[0];
+const ai = aiConfigured();
+---
+<Admin title="Curadoria de notícias" section="news-inbox">
+  <header class="adm-head">
+    <div><p class="crumb">painel / tech news</p><h1>Curadoria</h1></div>
+    <div class="adm-actions">
+      <form method="post"><button class="btn btn--line btn--sm" name="_action" value="ingest_all">Ler fontes agora</button></form>
+      <a class="btn btn--line btn--sm" href="/admin/c/sources">Fontes ({src.active ?? 0}/{src.total} ativas)</a>
+    </div>
+  </header>
+
+  <p class="adm-note adm-note--info">
+    Itens dos feeds RSS. Um rascunho nunca é publicado sozinho: revise, confira na fonte e publique pelo editor.
+    {ai ? " O rascunho com IA sintetiza título e trecho do feed e lista o que precisa ser checado." : <> Rascunhos com IA ficam disponíveis ao definir <code>ANTHROPIC_API_KEY</code>.</>}
+  </p>
+  {flash && <p class="adm-note adm-note--ok">{flash}</p>}
+  {error && <p class="adm-note">{error}</p>}
+
+  <nav class="adm-filters">
+    <a href="?view=new" aria-current={String(view === "new")}>novos</a> ·
+    <a href="?view=drafted" aria-current={String(view === "drafted")}>viraram rascunho</a> ·
+    <a href="?view=dismissed" aria-current={String(view === "dismissed")}>descartados</a>
+  </nav>
+
+  {items.results.length ? items.results.map((it: any) => (
+    <article class="inbox-item">
+      <div>
+        <p class="meta">{it.source_name ?? "fonte removida"} · {utcToBrtInput(it.published_at ?? it.created_at).replace("T", " ")}</p>
+        <h3><a href={it.url} target="_blank" rel="noopener noreferrer">{it.title} ↗</a></h3>
+        {it.snippet && <p>{it.snippet}</p>}
+      </div>
+      <form method="post" style="display:flex;gap:.3rem;align-items:flex-start;flex-wrap:wrap;justify-content:flex-end">
+        <input type="hidden" name="id" value={it.id} />
+        {view === "new" && <>
+          {ai && <button class="btn btn--solid btn--sm" name="_action" value="draft_ai">Rascunho com IA</button>}
+          <button class="btn btn--line btn--sm" name="_action" value="draft">Rascunho em branco</button>
+          <button class="btn btn--line btn--sm" name="_action" value="dismiss">Descartar</button>
+        </>}
+        {view === "dismissed" && <button class="btn btn--line btn--sm" name="_action" value="restore">Restaurar</button>}
+        {view === "drafted" && it.post_id && <a class="btn btn--line btn--sm" href={`/admin/c/news/${it.post_id}`}>Abrir rascunho</a>}
+      </form>
+    </article>
+  )) : <p class="help">Nada aqui. {view === "new" && "Ative fontes RSS e clique em “Ler fontes agora”, ou espere o cron (a cada hora)."}</p>}
+</Admin>

@@ -1,0 +1,40 @@
+---
+/**
+ * Cota de desenho técnico: mede um intervalo (aqui, anos de carreira) como se mede uma peça.
+ * |<——— 2015 ——— 11 anos desde a primeira linha em Delphi ——— 2026 ———>|
+ */
+interface Props { from: string | number; to: string | number; label: string; class?: string }
+const { from, to, label, class: cls } = Astro.props;
+---
+<div class:list={["dim", cls]} role="img" aria-label={`${from}–${to}: ${label}`}>
+  <span class="dim__end">{from}</span>
+  <span class="dim__line" aria-hidden="true"><span class="dim__label">{label}</span></span>
+  <span class="dim__end">{to}</span>
+</div>
+
+<style>
+  .dim {
+    display: flex; align-items: center; gap: 0.6rem;
+    font-family: var(--font-mono); font-size: var(--step--2); color: var(--muted);
+    letter-spacing: 0.02em;
+  }
+  .dim__end { flex: none; color: var(--ink-2); }
+  .dim__line {
+    position: relative; flex: 1; height: 1px; background: var(--rule-strong);
+    display: flex; justify-content: center; align-items: center;
+  }
+  /* Setas e terminais da cota */
+  .dim__line::before, .dim__line::after {
+    content: ""; position: absolute; top: -4px; width: 1px; height: 9px; background: var(--rule-strong);
+  }
+  .dim__line::before { left: 0; }
+  .dim__line::after { right: 0; }
+  .dim__label { background: var(--bg); padding: 0 0.6rem; white-space: nowrap; transform: translateY(-0.05rem); }
+  @media (prefers-reduced-motion: no-preference) {
+    .dim__line { transform-origin: left; animation: dim-draw 1100ms var(--ease) 200ms both; }
+    @keyframes dim-draw { from { transform: scaleX(0); } }
+    .dim__label { animation: dim-fade 500ms var(--ease) 900ms both; }
+    @keyframes dim-fade { from { opacity: 0; } }
+  }
+  @media (max-width: 520px) { .dim__label { white-space: normal; text-align: center; font-size: 0.66rem; } }
+</style>

@@ -1,0 +1,19 @@
+---
+/** Página curta de status (confirmação, descadastro, erros). */
+interface Props { title: string; body: string; tone?: "ok" | "warn" }
+const { title, body, tone = "ok" } = Astro.props;
+---
+<section class="page notice">
+  <p class:list={["notice__mark mono", tone]}>{tone === "ok" ? "[ ok ]" : "[ ! ]"}</p>
+  <h1 class="h1">{title}</h1>
+  <p class="notice__body">{body}</p>
+  <div class="notice__slot"><slot /></div>
+</section>
+<style>
+  .notice { padding-block: clamp(4rem, 12vw, 9rem); max-width: 860px; }
+  .notice__mark { font-size: 0.85rem; margin-bottom: var(--s-5); }
+  .notice__mark.ok { color: var(--ok); }
+  .notice__mark.warn { color: var(--signal); }
+  .notice__body { margin-top: var(--s-5); font-family: var(--font-serif); font-size: var(--step-1); color: var(--ink-2); max-width: 48ch; }
+  .notice__slot { margin-top: var(--s-6); display: flex; gap: 0.6rem; flex-wrap: wrap; }
+</style>

@@ -1,0 +1,36 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Mesmo nome do Worker que já está no ar em portfolioarthurdias.arthurfeerdias.workers.dev
+  "name": "portfolioarthurdias",
+  "main": "./src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+
+  // Banco único: conteúdo do CMS, newsletter, mensagens.
+  // Crie com: npx wrangler d1 create portfolio  — e cole o database_id abaixo.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "portfolio",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  // Biblioteca de mídia do painel. Crie com: npx wrangler r2 bucket create portfolio-media
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "portfolio-media" }],
+
+  // A cada 10 min: envia campanhas agendadas e lê os feeds RSS cadastrados.
+  "triggers": { "crons": ["*/10 * * * *"] },
+
+  // Variáveis públicas (não secretas). Segredos vão em `wrangler secret put` — veja docs/DEPLOY.md
+  "vars": {
+    "SITE_URL": "https://portfolioarthurdias.arthurfeerdias.workers.dev",
+    "GITHUB_USERNAME": "ArthurDias96",
+    "NEWSLETTER_FROM": "",
+    "CONTACT_TO": "",
+    "TURNSTILE_SITE_KEY": "",
+    "CF_ANALYTICS_TOKEN": ""
+  }
+}

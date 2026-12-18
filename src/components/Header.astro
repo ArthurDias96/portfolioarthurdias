@@ -1,0 +1,152 @@
+---
+import Icon from "./Icon.astro";
+import { NAV } from "~/lib/nav";
+import { localizePath, useT, localeMeta, otherLocale, type Locale } from "~/i18n";
+
+interface Props { altHref: string }
+const { altHref } = Astro.props;
+const locale = Astro.locals.locale as Locale;
+const t = useT(locale);
+const base = Astro.locals.basePath;
+const other = otherLocale(locale);
+const isActive = (p: string) => (p === "/" ? base === "/" : base === p || base.startsWith(p + "/"));
+const primary = NAV.filter((n) => n.primary);
+---
+<header class="hdr" data-hdr>
+  <div class="page hdr__inner">
+    <a href={localizePath("/", locale)} class="brand" aria-label="Arthur Dias — início">
+      <span class="brand__mark" aria-hidden="true">AD</span>
+      <span class="brand__name">Arthur Dias</span>
+    </a>
+
+    <nav class="hdr__nav" aria-label="Principal">
+      {primary.map((n) => (
+        <a href={localizePath(n.path, locale)} class:list={["hdr__link", { "is-active": isActive(n.path) }]} aria-current={isActive(n.path) ? "page" : undefined}>
+          {t(n.key)}
+        </a>
+      ))}
+    </nav>
+
+    <div class="hdr__tools">
+      <button type="button" class="hdr__search" data-palette-open aria-label={t("nav.search")}>
+        <Icon name="search" size={16} />
+        <span class="hdr__search-label">{t("nav.search")}</span>
+        <kbd data-mod-key>Ctrl K</kbd>
+      </button>
+      <a href={altHref} class="hdr__icon hdr__lang" data-lang-switch={other} hreflang={localeMeta[other].htmlLang} title={t("lang.switch")}>
+        {localeMeta[other].short}
+      </a>
+      <button type="button" class="hdr__icon" data-theme-toggle aria-label={t("theme.toggle")}>
+        <Icon name="moon" size={17} class="i-dark" />
+        <Icon name="sun" size={17} class="i-light" />
+      </button>
+      <a href={localizePath("/contact", locale)} class="btn btn--solid btn--sm hdr__cta">{t("nav.contact")}</a>
+      <button type="button" class="hdr__icon hdr__burger" data-menu-open aria-label={t("nav.menu")} aria-expanded="false" aria-controls="mobile-menu">
+        <Icon name="menu" size={20} />
+      </button>
+    </div>
+  </div>
+</header>
+
+<div class="mmenu" id="mobile-menu" data-menu hidden>
+  <div class="page mmenu__top">
+    <span class="mono muted">{t("nav.menu")}</span>
+    <button type="button" class="hdr__icon" data-menu-close aria-label={t("nav.close")}><Icon name="close" size={20} /></button>
+  </div>
+  <nav class="page mmenu__nav" aria-label="Menu">
+    <ol>
+      {NAV.map((n, i) => (
+        <li>
+          <a href={localizePath(n.path, locale)} class:list={{ "is-active": isActive(n.path) }}>
+            <span class="mmenu__n">{String(i).padStart(2, "0")}</span>
+            <span>{t(n.key)}</span>
+          </a>
+        </li>
+      ))}
+    </ol>
+  </nav>
+  <div class="page mmenu__foot">
+    <a href={altHref} data-lang-switch={other} class="btn btn--line btn--sm">{t("lang.switch")}</a>
+    <button type="button" class="btn btn--line btn--sm" data-theme-toggle>{t("theme.toggle")}</button>
+  </div>
+</div>
+
+<style>
+  .hdr {
+    position: sticky; top: 0; z-index: 40;
+    height: var(--header-h);
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: saturate(1.4) blur(10px);
+    -webkit-backdrop-filter: saturate(1.4) blur(10px);
+    border-bottom: 1px solid transparent;
+    transition: border-color var(--dur) var(--ease);
+  }
+  .hdr[data-scrolled] { border-bottom-color: var(--rule); }
+  .hdr__inner { height: 100%; display: flex; align-items: center; gap: var(--s-5); }
+
+  .brand { display: inline-flex; align-items: center; gap: 0.6rem; flex: none; }
+  .brand__mark {
+    display: grid; place-items: center; width: 1.7rem; height: 1.7rem;
+    border: 1.5px solid var(--ink); font-size: 0.68rem; font-weight: 800; font-stretch: 75%;
+    letter-spacing: 0.02em; line-height: 1; transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+  }
+  .brand:hover .brand__mark { background: var(--ink); color: var(--bg); }
+  .brand__name { font-weight: 720; font-stretch: 112%; letter-spacing: -0.02em; font-size: 1.02rem; }
+
+  .hdr__nav { display: flex; gap: 0.15rem; margin-left: var(--s-4); }
+  .hdr__link {
+    position: relative; padding: 0.4rem 0.6rem; font-size: 0.92rem; color: var(--ink-2);
+    transition: color var(--dur) var(--ease);
+  }
+  .hdr__link:hover { color: var(--ink); }
+  .hdr__link.is-active { color: var(--ink); }
+  .hdr__link.is-active::after {
+    content: ""; position: absolute; left: 0.6rem; right: 0.6rem; bottom: -0.05rem; height: 1.5px; background: var(--accent);
+  }
+
+  .hdr__tools { margin-left: auto; display: flex; align-items: center; gap: 0.35rem; }
+  .hdr__search {
+    display: inline-flex; align-items: center; gap: 0.5rem; height: 2.1rem; padding: 0 0.55rem 0 0.7rem;
+    border: 1px solid var(--rule); color: var(--muted); font-size: 0.85rem; border-radius: var(--radius);
+    transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease);
+  }
+  .hdr__search:hover { border-color: var(--rule-strong); color: var(--ink); }
+  .hdr__search-label { min-width: 4.5rem; text-align: left; }
+  .hdr__icon {
+    display: grid; place-items: center; width: 2.1rem; height: 2.1rem; color: var(--ink-2);
+    border-radius: var(--radius); transition: color var(--dur) var(--ease), background var(--dur) var(--ease);
+  }
+  .hdr__icon:hover { color: var(--ink); background: var(--bg-raised); }
+  .hdr__lang { font-family: var(--font-mono); font-size: 0.74rem; font-weight: 500; }
+  .hdr__cta { margin-left: 0.35rem; }
+  .hdr__burger { display: none; }
+  :global([data-theme="dark"] .i-light), :global([data-theme="light"] .i-dark) { display: none; }
+
+  @media (max-width: 1120px) {
+    .hdr__nav { display: none; }
+    .hdr__burger { display: grid; }
+  }
+  @media (max-width: 640px) {
+    .hdr__search-label, .hdr__search kbd, .hdr__cta, .hdr__lang { display: none; }
+    .hdr__search { border: 0; width: 2.1rem; padding: 0; justify-content: center; }
+  }
+
+  .mmenu {
+    position: fixed; inset: 0; z-index: 60; background: var(--bg);
+    display: flex; flex-direction: column; overflow-y: auto;
+  }
+  .mmenu__top { height: var(--header-h); display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--rule); }
+  .mmenu__nav ol { list-style: none; padding: var(--s-4) 0; }
+  .mmenu__nav a {
+    display: flex; align-items: baseline; gap: 1rem; padding: 0.55rem 0;
+    font-size: clamp(1.8rem, 7vw, 2.6rem); font-weight: 760; font-stretch: 112%; letter-spacing: -0.035em; line-height: 1.05;
+    border-bottom: 1px solid var(--rule);
+  }
+  .mmenu__nav a.is-active { color: var(--accent); }
+  .mmenu__n { font-family: var(--font-mono); font-size: 0.75rem; font-weight: 400; color: var(--muted); letter-spacing: 0; width: 1.6rem; flex: none; }
+  .mmenu__foot { display: flex; gap: 0.6rem; padding-block: var(--s-5) var(--s-7); margin-top: auto; }
+  @media (prefers-reduced-motion: no-preference) {
+    .mmenu:not([hidden]) { animation: mm-in 260ms var(--ease); }
+    @keyframes mm-in { from { opacity: 0; transform: translateY(-8px); } }
+  }
+</style>

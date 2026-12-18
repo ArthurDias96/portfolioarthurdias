@@ -1,0 +1,33 @@
+---
+import Admin from "~/layouts/Admin.astro";
+import { db } from "~/lib/db";
+import { utcToBrtInput } from "~/lib/admin/save";
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const id = Number(form.get("id"));
+  const action = String(form.get("_action"));
+  if (action === "read") await db().prepare("UPDATE messages SET is_read = 1 - is_read WHERE id = ?").bind(id).run();
+  if (action === "delete") await db().prepare("DELETE FROM messages WHERE id = ?").bind(id).run();
+  return Astro.redirect("/admin/messages", 303);
+}
+const { results } = await db().prepare("SELECT * FROM messages ORDER BY is_read, created_at DESC LIMIT 200").all<any>();
+---
+<Admin title="Mensagens" section="messages">
+  <header class="adm-head"><div><p class="crumb">painel / contato</p><h1>Mensagens</h1></div></header>
+  {results.length ? results.map((m: any) => (
+    <article id={`m${m.id}`} class="inbox-item" style={m.is_read ? "opacity:.65" : ""}>
+      <div>
+        <p class="meta">{utcToBrtInput(m.created_at).replace("T", " ")} · {m.is_read ? "lida" : "nova"}</p>
+        <h3>{m.name} <a class="mono" style="font-weight:400;font-size:.85rem" href={`mailto:${m.email}?subject=${encodeURIComponent("Re: " + (m.subject || "contato pelo site"))}`}>{m.email}</a></h3>
+        {m.subject && <p><strong>{m.subject}</strong></p>}
+        <p style="white-space:pre-wrap;margin-top:.4rem">{m.body}</p>
+      </div>
+      <form method="post" style="display:flex;gap:.3rem;align-items:flex-start">
+        <input type="hidden" name="id" value={m.id} />
+        <button class="btn btn--line btn--sm" name="_action" value="read">{m.is_read ? "marcar nova" : "marcar lida"}</button>
+        <button class="btn btn--danger btn--sm" name="_action" value="delete" data-confirm="Excluir a mensagem?">excluir</button>
+      </form>
+    </article>
+  )) : <p class="adm-note adm-note--info">Nenhuma mensagem. As enviadas pelo formulário de /contact aparecem aqui.</p>}
+</Admin>

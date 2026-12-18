@@ -1,0 +1,102 @@
+---
+import Base from "~/layouts/Base.astro";
+import PageHead from "~/components/PageHead.astro";
+import { listExperiences, splitList } from "~/lib/db";
+import { md } from "~/lib/markdown";
+import { localizePath, useT, type Locale } from "~/i18n";
+
+const locale = Astro.locals.locale as Locale;
+const t = useT(locale);
+const items = await listExperiences(locale);
+const fmt = (d: string) => {
+  if (!d) return t("exp.present");
+  const [y, m] = d.split("-");
+  if (!m) return y;
+  return new Intl.DateTimeFormat(locale === "en" ? "en-US" : "pt-BR", { month: "short", year: "numeric" }).format(new Date(Number(y), Number(m) - 1, 1));
+};
+const sections = [
+  ["responsibilities_md", "exp.responsibilities"],
+  ["deliveries_md", "exp.deliveries"],
+  ["challenges_md", "exp.challenges"],
+  ["results_md", "exp.results"],
+] as const;
+const ld = {
+  "@context": "https://schema.org",
+  "@type": "ProfilePage",
+  mainEntity: {
+    "@type": "Person",
+    name: "Arthur Dias",
+    hasOccupation: items.map((e) => ({ "@type": "Occupation", name: e.role, ...(e.company ? { description: e.company } : {}) })),
+  },
+};
+---
+<Base title={t("exp.title")} description={t("exp.lede")} jsonLd={ld}>
+  <PageHead title={t("exp.title")} lede={t("exp.lede")} note={`${items.length} ${locale === "en" ? "roles" : "posições"}`} />
+
+  <section class="page">
+    <ol class="tl">
+      {items.map((e) => {
+        const tech = splitList(e.tech);
+        return (
+          <li class="tl__item reveal">
+            <div class="tl__when">
+              <span class="tl__dates mono">{fmt(e.start_date)} — {fmt(e.end_date)}</span>
+              {!e.end_date && <span class="tag tag--live">{t("exp.present")}</span>}
+              {e.mode && <span class="mono muted tl__mode">{t(`exp.mode.${e.mode}` as any)}{e.location && ` · ${e.location}`}</span>}
+            </div>
+            <div class="tl__main">
+              <h2 class="tl__company">{e.company}</h2>
+              <p class="tl__role">{e.role}</p>
+              {e.summary && <p class="tl__summary">{e.summary}</p>}
+              {sections.some(([k]) => e[k]) && (
+                <div class="tl__details">
+                  {sections.filter(([k]) => e[k]).map(([k, label]) => (
+                    <div class="tl__block">
+                      <h3 class="tl__h">{t(label)}</h3>
+                      <div class="tl__md" set:html={md(e[k])} />
+                    </div>
+                  ))}
+                </div>
+              )}
+              {tech.length > 0 && <p class="stack-list tl__tech">{tech.map((x) => <span>{x}</span>)}</p>}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  </section>
+
+  <section class="page ruled ruled--tight">
+    <div class="rail"><b>{locale === "en" ? "Next" : "Próximo"}</b></div>
+    <p class="cta-line">
+      {locale === "en" ? "The work behind these roles is in" : "O trabalho por trás dessas posições está em"}
+      <a class="link" href={localizePath("/projects", locale)}>{t("nav.projects")}</a>.
+      {locale === "en" ? "Want to talk about a role?" : "Quer conversar sobre uma vaga?"} <a class="link" href={localizePath("/contact", locale)}>{t("nav.contact")}</a>.
+    </p>
+  </section>
+</Base>
+
+<style>
+  .tl { list-style: none; padding: 0; border-top: 1px solid var(--rule); }
+  .tl__item {
+    display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); column-gap: var(--s-6);
+    padding-block: var(--s-6); border-bottom: 1px solid var(--rule); position: relative;
+  }
+  .tl__when { display: grid; gap: 0.5rem; align-content: start; justify-items: start; padding-top: 0.5rem; }
+  .tl__dates { font-size: 0.76rem; color: var(--ink-2); }
+  .tl__mode { font-size: 0.7rem; }
+  .tl__company { font-size: var(--step-3); font-weight: 760; font-stretch: 112%; letter-spacing: -0.035em; line-height: 1; }
+  .tl__role { margin-top: 0.5rem; font-weight: 560; color: var(--ink-2); }
+  .tl__summary { margin-top: var(--s-4); font-family: var(--font-serif); font-size: 1.08rem; line-height: 1.65; max-width: 64ch; }
+  .tl__details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-5) var(--s-6); margin-top: var(--s-5); }
+  .tl__h { font-family: var(--font-mono); font-size: 0.68rem; font-weight: 500; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 0.4rem; }
+  .tl__md :global(ul) { padding-left: 1.1em; }
+  .tl__md { font-size: 0.96rem; color: var(--ink-2); }
+  .tl__tech { margin-top: var(--s-5); }
+  .cta-line { font-family: var(--font-serif); font-size: var(--step-1); color: var(--ink-2); }
+  @media (max-width: 860px) {
+    .tl__item { grid-template-columns: 1fr; row-gap: var(--s-4); }
+    .tl__when { grid-auto-flow: column; justify-content: start; align-items: center; gap: 0.8rem; padding: 0; }
+    .tl__details { grid-template-columns: 1fr; }
+  }
+</style>

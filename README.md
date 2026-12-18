@@ -1,64 +1,30 @@
-# Portfólio — Arthur Dias
+# arthurdias — site pessoal
 
-Portfólio moderno em React + Vite com Sass, Framer Motion e React Icons.
+Portfólio, blog, Tech News, newsletter (Arthur's Tech Brief), página /now e Arthur Lab,
+com painel próprio para editar tudo. Astro 7 num Cloudflare Worker, com D1, R2 e Resend.
 
-## Tecnologias
-- React (Vite)
-- Sass (SCSS) com variáveis e layout responsivo
-- Framer Motion (animações suaves)
-- React Icons
-
-## Rodando localmente
 ```bash
-# Instalar dependências
 npm install
-
-# Ambiente de desenvolvimento
-npm run dev
-
-# Build de produção
-npm run build
-
-# Preview local do build
-npm run preview
+cp .dev.vars.example .dev.vars    # senha do painel e chave de sessão
+npm run db:migrate:local
+npm run dev                       # http://localhost:4321 · painel em /admin
 ```
 
-## Deploy na Vercel
-1. Faça login em `vercel.com` e importe este repositório.
-2. Projeto Vite é detectado automaticamente.
-   - Build Command: `vite build` (ou `npm run build`)
-   - Output Directory: `dist`
-3. Deploy.
+| Comando | |
+| --- | --- |
+| `npm run dev` | servidor local |
+| `npm test` | testes unitários |
+| `npm run check` | checagem de tipos (servidor e navegador) |
+| `npm run build` | build de produção |
+| `npm run deploy` | build + `wrangler deploy` |
+| `npm run hash-password -- "senha"` | gera o hash da senha do painel |
 
-Dica: após o primeiro deploy, ative um domínio customizado em Settings → Domains.
+- [docs/DEPLOY.md](docs/DEPLOY.md): recursos na Cloudflare, segredos, Resend, domínio
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): decisões, mapa do código, design system
 
-## Estrutura principal
-```
-src/
-  components/   # Hero, Header, About, Skills, Projects, Contact
-  data/         # projects.js (lista de projetos)
-  styles/       # _variables.scss, globals.scss
-  App.jsx       # montagem das seções
-```
+## Rotas
 
-## Editando conteúdo
-- Projetos: edite `src/data/projects.js`.
-  - Para projetos com código privado, defina `github: null` e `isPrivateCode: true`.
-  - O botão “Código” some e aparece o badge “Código restrito (NDA)”.
-- Links e redes: atualize os hrefs em `src/components/Contact.jsx`.
-- Título/SEO: em `index.html` ajuste `<title>`, `meta description`, Open Graph/Twitter e `og:url`.
-- Cores e estilo: `src/styles/_variables.scss` (preto, azul Grêmio `#1d72b8` / `#00AEEF`, vermelho `#e50914`).
-- Fonte: Google Fonts (Poppins/Inter) já configurado em `index.html`.
+`/` `/about` `/experience` `/projects` `/lab` `/blog` `/news` `/newsletter` `/now` `/uses` `/contact`,
+todas também em `/en/...`. Feeds em `/rss.xml` (`?type=news`, `?lang=en`), `/sitemap.xml`, `/llms.txt`.
 
-## Acessibilidade
-- Smooth scroll habilitado.
-- Estados `:focus-visible` para navegação por teclado.
-- `aria-label` contextual em botões/links.
-
-## Notas
-- Requer Node 18+.
-- Se usar ícones adicionais, importe-os de forma seletiva para evitar bundles grandes.
-- Para Analytics/Pixel, adicione scripts em `index.html` (no `<head>`), seguindo políticas de privacidade.
-
-## Licença
-Uso pessoal do autor. Projetos marcados como privados podem estar sob NDA.
+Atalhos no site: `Ctrl/⌘ K` busca e comandos, `` ` `` abre o terminal, `g` + letra navega (`g p` projetos, `g b` blog…).

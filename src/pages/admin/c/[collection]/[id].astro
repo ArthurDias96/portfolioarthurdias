@@ -1,0 +1,234 @@
+---
+/**
+ * Editor genérico. Ações via botão `_action`: save, delete, translate.
+ * Campanhas têm ações extras (teste, agendar, enviar) e métricas; fontes RSS têm "ler agora".
+ */
+import Admin from "~/layouts/Admin.astro";
+import Field from "~/components/admin/Field.astro";
+import { getCollection, type Field as F } from "~/lib/admin/collections";
+import { parseForm, saveRow, getRow, deleteRow, createTranslation, brtInputToUtc, utcToBrtInput, type Row } from "~/lib/admin/save";
+import { db, nowSql, type Category, type Campaign } from "~/lib/db";
+import { sendTest, sendCampaign, countRecipients, emailConfigured } from "~/lib/newsletter";
+import { ingestSource } from "~/lib/feeds";
+import { EMAIL_RE } from "~/lib/http";
+import { getSite } from "~/lib/settings";
+
+const c = getCollection(Astro.params.collection ?? "");
+const isNew = Astro.params.id === "new";
+const id = isNew ? null : Number(Astro.params.id);
+if (!c || (!isNew && !Number.isInteger(id))) return Astro.rewrite("/404");
+
+let row: Row | null = isNew ? null : await getRow(c, id!);
+if (!isNew && !row) return Astro.rewrite("/404");
+
+let values: Row = row ?? {};
+let errors: Record<string, string> = {};
+let flash = Astro.url.searchParams.get("saved") ? "Salvo." : "";
+let flashKind: "ok" | "err" | "info" = "ok";
+const locked = c.table === "campaigns" && row && ["sent", "sending"].includes(row.status);
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const action = String(form.get("_action") ?? "save");
+  try {
+    if (action === "delete" && id) {
+      await deleteRow(c, id);
+      return Astro.redirect(`/admin/c/${c.key}?deleted=1`, 303);
+    }
+    if (action === "translate" && row) {
+      const to = row.locale === "en" ? "pt" : "en";
+      const newId = await createTranslation(c, row, to);
+      return Astro.redirect(`/admin/c/${c.key}/${newId}?saved=1`, 303);
+    }
+    if (action === "ingest" && row) {
+      const n = await ingestSource({ id: row.id, url: row.url });
+      row = await getRow(c, id!);
+      values = row!;
+      flash = row!.last_error ? `Falhou: ${row!.last_error}` : `${n} itens lidos. Veja a curadoria de notícias.`;
+      flashKind = row!.last_error ? "err" : "ok";
+    } else if (c.table === "campaigns" && row && ["test", "schedule", "unschedule", "send"].includes(action)) {
+      const camp = row as Campaign;
+      if (action === "test") {
+        const to = String(form.get("test_to") ?? "").trim();
+        if (!EMAIL_RE.test(to)) throw new Error("E-mail de teste inválido.");
+        await sendTest(camp, to);
+        flash = `Teste enviado para ${to}.`;
+      } else if (action === "schedule") {
+        const when = brtInputToUtc(String(form.get("scheduled_at") ?? ""));
+        if (!when || when <= nowSql()) throw new Error("Escolha uma data futura.");
+        await db().prepare("UPDATE campaigns SET status = 'scheduled', scheduled_at = ?, updated_at = ? WHERE id = ? AND status IN ('draft','scheduled','failed')").bind(when, nowSql(), camp.id).run();
+        return Astro.redirect(`/admin/c/campaigns/${camp.id}?saved=1`, 303);
+      } else if (action === "unschedule") {
+        await db().prepare("UPDATE campaigns SET status = 'draft', scheduled_at = NULL WHERE id = ? AND status = 'scheduled'").bind(camp.id).run();
+        return Astro.redirect(`/admin/c/campaigns/${camp.id}?saved=1`, 303);
+      } else if (action === "send") {
+        if (!emailConfigured()) throw new Error("Resend não configurado (RESEND_API_KEY e NEWSLETTER_FROM).");
+        await db().prepare("UPDATE campaigns SET status = 'sending', updated_at = ? WHERE id = ? AND status IN ('draft','scheduled','failed')").bind(nowSql(), camp.id).run();
+        // O envio continua depois da resposta; a página mostra o progresso pelas entregas.
+        const job = sendCampaign(camp.id).catch(async (err) => {
+          console.error("[admin] envio", err);
+          await db().prepare("UPDATE campaigns SET status = 'failed' WHERE id = ?").bind(camp.id).run();
+        });
+        Astro.locals.cfContext?.waitUntil(job);
+        return Astro.redirect(`/admin/c/campaigns/${camp.id}?saved=1`, 303);
+      }
+    } else {
+      if (locked) throw new Error("Campanha já enviada não pode ser editada.");
+      const parsed = parseForm(c, form);
+      values = { ...row, ...parsed.values };
+      errors = parsed.errors;
+      if (Object.keys(errors).length) {
+        flash = "Corrija os campos destacados.";
+        flashKind = "err";
+        Astro.response.status = 422;
+      } else {
+        const savedId = await saveRow(c, id, parsed.values);
+        return Astro.redirect(`/admin/c/${c.key}/${savedId}?saved=1`, 303);
+      }
+    }
+  } catch (err) {
+    flash = (err as Error).message;
+    flashKind = "err";
+    Astro.response.status = 400;
+  }
+}
+
+if (isNew) {
+  // Valores padrão de um registro novo
+  for (const f of c.fields) {
+    if (values[f.name] !== undefined) continue;
+    if (f.type === "locale") values[f.name] = "pt";
+    else if (f.type === "select" && f.options) values[f.name] = f.options[0].value;
+    else if (f.type === "number") values[f.name] = 100;
+    else if (f.name === "published" && c.key === "now") values[f.name] = 1;
+  }
+  if (c.key === "projects" || c.key === "lab") values.status ??= "building";
+}
+
+const categories = (await db().prepare("SELECT * FROM categories ORDER BY sort, name_pt").all<Category>()).results;
+
+// Traduções existentes
+let translations: Row[] = [];
+if (c.translatable && row?.translation_group) {
+  translations = (await db().prepare(`SELECT id, locale, ${c.table === "experiences" ? "company AS title" : "title"} FROM ${c.table} WHERE translation_group = ? AND id != ?`).bind(row.translation_group, row.id).all<Row>()).results;
+}
+
+// Dados da campanha
+let metrics: Row | null = null;
+let audience = 0;
+let site = await getSite();
+if (c.table === "campaigns" && row) {
+  audience = await countRecipients(row.segment ?? "");
+  metrics = await db().prepare(`SELECT COUNT(*) AS total,
+    SUM(status IN ('sent','delivered')) AS sent, SUM(status = 'delivered') AS delivered,
+    SUM(status = 'bounced') AS bounced, SUM(status = 'complained') AS complained,
+    SUM(status = 'failed') AS failed, SUM(status = 'queued') AS queued,
+    SUM(opened) AS opened, SUM(clicked) AS clicked FROM deliveries WHERE campaign_id = ?`).bind(row.id).first<Row>();
+}
+
+// Agrupa campos por seção
+const groups = new Map<string, F[]>();
+for (const f of c.fields) {
+  const g = f.group ?? "";
+  groups.set(g, [...(groups.get(g) ?? []), f]);
+}
+const title = isNew ? `Novo ${c.singular}` : String(values.title ?? values.subject ?? values.company ?? values.name ?? values.name_pt ?? `#${id}`);
+const publicHref = row && c.publicPath && (row.status === "published" || row.published === 1) ? c.publicPath(row) : null;
+const previewHref = row && c.publicPath ? c.publicPath(row) : null;
+const pct = (n: number) => (metrics?.sent ? `${Math.round((n / metrics.sent) * 100)}%` : "—");
+---
+<Admin title={title} section={c.key}>
+  <header class="adm-head">
+    <div>
+      <p class="crumb"><a href={`/admin/c/${c.key}`}>{c.label}</a> / {isNew ? "novo" : `#${id}`}</p>
+      <h1>{title}</h1>
+    </div>
+    <div class="adm-actions">
+      {previewHref && !publicHref && <a class="btn btn--line btn--sm" href={previewHref} target="_blank" rel="noopener">Pré-visualizar ↗</a>}
+      {publicHref && <a class="btn btn--line btn--sm" href={publicHref} target="_blank" rel="noopener">Ver no site ↗</a>}
+      {c.table === "campaigns" && row?.status === "sent" && row.is_public === 1 && <a class="btn btn--line btn--sm" href={`/newsletter/${row.slug}`} target="_blank">Arquivo ↗</a>}
+    </div>
+  </header>
+
+  {flash && <p class:list={["adm-note", { "adm-note--ok": flashKind === "ok", "adm-note--info": flashKind === "info" }]} role="status">{flash}</p>}
+
+  {c.translatable && row && (
+    <p class="adm-note adm-note--info">
+      Idioma: <strong>{String(row.locale).toUpperCase()}</strong>.
+      {translations.length
+        ? <> Tradução: {translations.map((tr) => <a href={`/admin/c/${c.key}/${tr.id}`}>{String(tr.locale).toUpperCase()} — {tr.title}</a>)}</>
+        : <> Sem versão em {row.locale === "en" ? "português" : "inglês"}; o site mostra esta versão nos dois idiomas.</>}
+    </p>
+  )}
+
+  {c.table === "campaigns" && row && (
+    <section style="margin-bottom:2rem">
+      <h2 class="adm-h2">Envio <span class="pill" style="font-size:.7rem">{row.status}</span></h2>
+      {!emailConfigured() && <p class="adm-note">Resend não configurado: defina <code>RESEND_API_KEY</code> e <code>NEWSLETTER_FROM</code> (domínio verificado). Testes e envios ficam bloqueados até lá.</p>}
+      <p style="color:var(--ink-2);font-size:.9rem">
+        Público atual: <strong>{audience}</strong> inscritos confirmados{row.segment ? ` com interesse em ${row.segment}` : ""}.
+        {row.status === "scheduled" && <> Agendada para <strong>{utcToBrtInput(row.scheduled_at).replace("T", " ")}</strong> (Brasília).</>}
+        {row.sent_at && <> Enviada em {utcToBrtInput(row.sent_at).replace("T", " ")}.</>}
+      </p>
+      {!locked && (
+        <div class="adm-cols" style="gap:1.5rem;margin-top:1rem">
+          <form method="post" class="field">
+            <label for="test_to">Enviar teste para</label>
+            <div style="display:flex;gap:.5rem">
+              <input class="input" id="test_to" name="test_to" type="email" value={site.email} required />
+              <button class="btn btn--line btn--sm" name="_action" value="test">Testar</button>
+            </div>
+            <span class="help">Salve antes de testar: o teste usa a versão gravada.</span>
+          </form>
+          <form method="post" class="field">
+            <label for="scheduled_at">Agendar (Brasília)</label>
+            <div style="display:flex;gap:.5rem">
+              <input class="input" id="scheduled_at" name="scheduled_at" type="datetime-local" value={utcToBrtInput(row.scheduled_at)} />
+              <button class="btn btn--line btn--sm" name="_action" value="schedule">Agendar</button>
+              {row.status === "scheduled" && <button class="btn btn--line btn--sm" name="_action" value="unschedule">Cancelar</button>}
+            </div>
+            <span class="help">O cron verifica a cada 10 minutos.</span>
+          </form>
+          <form method="post" class="field">
+            <label>Enviar agora</label>
+            <button class="btn btn--solid btn--sm" name="_action" value="send" disabled={!audience} data-confirm={`Enviar "${row.subject}" para ${audience} inscritos agora? Não dá para desfazer.`}>Enviar para {audience}</button>
+          </form>
+        </div>
+      )}
+      {metrics && metrics.total > 0 && (
+        <div class="adm-stats" style="margin:1.5rem 0 0">
+          <div class="adm-stat"><b>{metrics.sent ?? 0}</b><span>enviados</span>{metrics.queued ? <small>{metrics.queued} na fila</small> : null}</div>
+          <div class="adm-stat"><b>{metrics.delivered ?? 0}</b><span>entregues</span><small>{pct(metrics.delivered ?? 0)}</small></div>
+          <div class="adm-stat"><b>{metrics.opened ?? 0}</b><span>abriram</span><small>{pct(metrics.opened ?? 0)}</small></div>
+          <div class="adm-stat"><b>{metrics.clicked ?? 0}</b><span>clicaram</span><small>{pct(metrics.clicked ?? 0)}</small></div>
+          <div class="adm-stat"><b>{(metrics.bounced ?? 0) + (metrics.complained ?? 0)}</b><span>bounce / spam</span></div>
+          <div class="adm-stat"><b>{metrics.failed ?? 0}</b><span>falhas</span></div>
+        </div>
+      )}
+      {metrics && metrics.total > 0 && <p class="help" style="color:var(--faint);font-size:.78rem;margin-top:.5rem">Entregas, aberturas e cliques chegam pelo webhook do Resend (/api/webhooks/resend). Aberturas dependem do rastreamento ativado no Resend e são aproximadas.</p>}
+    </section>
+  )}
+
+  <form method="post" class="adm-form" data-dirty-check>
+    {[...groups.entries()].map(([g, fields]) =>
+      g ? (
+        <fieldset disabled={!!locked}>
+          <legend>{g}</legend>
+          {fields.map((f) => <Field field={f} value={values[f.name]} error={errors[f.name]} categories={categories} />)}
+        </fieldset>
+      ) : fields.map((f) => <Field field={f} value={values[f.name]} error={errors[f.name]} categories={categories} />),
+    )}
+
+    <div class="adm-bar">
+      {!locked && <button class="btn btn--solid btn--sm" name="_action" value="save">{isNew ? "Criar" : "Salvar"}</button>}
+      {c.translatable && row && !translations.length && (
+        <button class="btn btn--line btn--sm" name="_action" value="translate" formnovalidate>Criar versão em {row.locale === "en" ? "PT" : "EN"}</button>
+      )}
+      {c.key === "sources" && row && <button class="btn btn--line btn--sm" name="_action" value="ingest" formnovalidate>Ler agora</button>}
+      <span class="spacer"></span>
+      {row && !(c.table === "campaigns" && row.status === "sending") && (
+        <button class="btn btn--danger btn--sm" name="_action" value="delete" formnovalidate data-confirm="Excluir definitivamente?">Excluir</button>
+      )}
+    </div>
+  </form>
+</Admin>

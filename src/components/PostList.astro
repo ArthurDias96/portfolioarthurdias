@@ -1,0 +1,52 @@
+---
+import { formatDate, localizePath, useT, type Locale } from "~/i18n";
+import { categoryName, type Category, type Post } from "~/lib/db";
+
+interface Props { posts: Post[]; categories?: Category[]; variant?: "full" | "compact"; empty?: string }
+const { posts, categories = [], variant = "full", empty } = Astro.props;
+const locale = Astro.locals.locale as Locale;
+const t = useT(locale);
+const href = (p: Post) => localizePath(`/${p.type === "news" ? "news" : "blog"}/${p.slug}`, locale);
+---
+{posts.length === 0 ? (
+  empty && <p class="plist__empty">{empty}</p>
+) : (
+  <ol class:list={["plist", `plist--${variant}`]}>
+    {posts.map((p) => (
+      <li class="plist__item" data-category={p.category} data-search={`${p.title} ${p.excerpt} ${p.tags}`.toLowerCase()}>
+        <a href={href(p)} class="plist__a" lang={p.locale !== locale ? (p.locale === "pt" ? "pt-BR" : "en") : undefined}>
+          <time class="plist__date mono" datetime={p.published_at ?? undefined}>{formatDate(p.published_at, locale, { year: variant === "full" ? "numeric" : undefined })}</time>
+          <span class="plist__body">
+            <span class="plist__title">{p.title}</span>
+            {variant === "full" && p.excerpt && <span class="plist__ex">{p.excerpt}</span>}
+          </span>
+          <span class="plist__meta mono">
+            {p.type === "news" && p.source_name ? p.source_name : categoryName(categories, p.category, locale)}
+            {variant === "full" && p.type === "article" && <span> · {p.reading_minutes} {t("blog.minRead")}</span>}
+            {p.locale !== locale && <span class="plist__lang"> · {p.locale.toUpperCase()}</span>}
+          </span>
+        </a>
+      </li>
+    ))}
+  </ol>
+)}
+
+<style>
+  .plist { list-style: none; padding: 0; border-top: 1px solid var(--rule); }
+  .plist__item { border-bottom: 1px solid var(--rule); }
+  .plist__a { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) auto; gap: var(--s-5); align-items: baseline; padding-block: var(--s-4); }
+  .plist--compact .plist__a { grid-template-columns: 4.5rem minmax(0, 1fr); gap: var(--s-4); padding-block: 0.8rem; }
+  .plist--compact .plist__meta { grid-column: 2; margin-top: -0.4rem; }
+  .plist__date { color: var(--muted); font-size: 0.74rem; white-space: nowrap; }
+  .plist__body { display: grid; gap: 0.3rem; }
+  .plist__title { font-weight: 620; font-size: 1.12rem; letter-spacing: -0.012em; line-height: 1.3; transition: color var(--dur) var(--ease); }
+  .plist--full .plist__title { font-size: var(--step-1); }
+  .plist__ex { color: var(--ink-2); font-size: 0.97rem; max-width: 62ch; }
+  .plist__meta { color: var(--faint); font-size: 0.72rem; white-space: nowrap; }
+  .plist__a:hover .plist__title { color: var(--accent); }
+  .plist__empty { color: var(--muted); padding-block: var(--s-4); border-top: 1px solid var(--rule); font-family: var(--font-serif); font-style: italic; }
+  @media (max-width: 700px) {
+    .plist__a { grid-template-columns: 1fr; gap: 0.3rem; }
+    .plist__meta { white-space: normal; }
+  }
+</style>

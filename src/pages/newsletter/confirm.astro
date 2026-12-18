@@ -1,0 +1,17 @@
+---
+import Base from "~/layouts/Base.astro";
+import Notice from "~/components/Notice.astro";
+import { confirmSubscription } from "~/lib/newsletter";
+import { localizePath, useT, type Locale } from "~/i18n";
+
+const locale = Astro.locals.locale as Locale;
+const t = useT(locale);
+const ok = await confirmSubscription(Astro.url.searchParams.get("token") ?? "");
+if (!ok) Astro.response.status = 400;
+---
+<Base title={ok ? t("nl.confirmed.title") : t("nl.invalid.title")} noindex>
+  <Notice title={ok ? t("nl.confirmed.title") : t("nl.invalid.title")} body={ok ? t("nl.confirmed.body") : t("nl.invalid.body")} tone={ok ? "ok" : "warn"}>
+    <a class="btn btn--solid" href={localizePath(ok ? "/blog" : "/newsletter", locale)}>{ok ? t("nav.blog") : t("nl.submit")}</a>
+    <a class="btn btn--line" href={localizePath("/", locale)}>{t("404.back")}</a>
+  </Notice>
+</Base>

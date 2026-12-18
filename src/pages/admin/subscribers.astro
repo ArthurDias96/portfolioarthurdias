@@ -1,0 +1,94 @@
+---
+/**
+ * Inscritos da newsletter. Exclusão definitiva atende pedidos LGPD (art. 18);
+ * descadastro mantém o registro só para não reenviar.
+ */
+import Admin from "~/layouts/Admin.astro";
+import { db, nowSql } from "~/lib/db";
+import { utcToBrtInput } from "~/lib/admin/save";
+import { INTERESTS } from "~/lib/newsletter";
+
+let flash = "";
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const id = Number(form.get("id"));
+  const action = String(form.get("_action"));
+  if (action === "delete") {
+    // Mantém o histórico de entregas anônimo (subscriber_id vira NULL via FK)
+    await db().prepare("DELETE FROM subscribers WHERE id = ?").bind(id).run();
+    flash = "Inscrito excluído definitivamente.";
+  } else if (action === "unsubscribe") {
+    await db().prepare("UPDATE subscribers SET status = 'unsubscribed', unsubscribed_at = ?, confirm_token = NULL WHERE id = ?").bind(nowSql(), id).run();
+    flash = "Inscrição cancelada.";
+  }
+}
+
+const status = Astro.url.searchParams.get("status") ?? "";
+const interest = Astro.url.searchParams.get("interest") ?? "";
+const q = Astro.url.searchParams.get("q")?.trim() ?? "";
+const where: string[] = [];
+const binds: string[] = [];
+if (["pending", "confirmed", "unsubscribed"].includes(status)) { where.push("status = ?"); binds.push(status); }
+if ((INTERESTS as readonly string[]).includes(interest)) { where.push("(',' || interests || ',') LIKE ?"); binds.push(`%,${interest},%`); }
+if (q) { where.push("(email LIKE ? OR name LIKE ?)"); binds.push(`%${q}%`, `%${q}%`); }
+const W = where.length ? `WHERE ${where.join(" AND ")}` : "";
+
+const [list, totals] = await db().batch<any>([
+  db().prepare(`SELECT * FROM subscribers ${W} ORDER BY created_at DESC LIMIT 300`).bind(...binds),
+  db().prepare(`SELECT status, COUNT(*) AS n FROM subscribers GROUP BY status`),
+]);
+const count = Object.fromEntries(totals.results.map((r: any) => [r.status, r.n]));
+const link = (k: string, v: string) => {
+  const u = new URL(Astro.url);
+  v ? u.searchParams.set(k, v) : u.searchParams.delete(k);
+  return u.search || "?";
+};
+const STATUS_PT: Record<string, string> = { pending: "pendente", confirmed: "confirmado", unsubscribed: "descadastrado" };
+---
+<Admin title="Inscritos" section="subscribers">
+  <header class="adm-head">
+    <div><p class="crumb">painel / newsletter</p><h1>Inscritos</h1></div>
+    <div class="adm-actions">
+      <a class="btn btn--line btn--sm" href={`/admin/api/subscribers.csv${Astro.url.search}`}>Exportar CSV</a>
+    </div>
+  </header>
+  {flash && <p class="adm-note adm-note--ok">{flash}</p>}
+
+  <div class="adm-filters">
+    <form method="get"><input class="input" type="search" name="q" value={q} placeholder="E-mail ou nome" /></form>
+    <span>
+      <a href={link("status", "")} aria-current={String(!status)}>todos</a> ·
+      {(["confirmed", "pending", "unsubscribed"] as const).map((s, i) => <>{i > 0 && " · "}<a href={link("status", s)} aria-current={String(status === s)}>{STATUS_PT[s]} ({count[s] ?? 0})</a></>)}
+    </span>
+    <span>
+      <a href={link("interest", "")} aria-current={String(!interest)}>qualquer interesse</a>
+      {INTERESTS.map((i) => <> · <a href={link("interest", i)} aria-current={String(interest === i)}>{i}</a></>)}
+    </span>
+  </div>
+
+  {list.results.length ? (
+    <table class="adm-table">
+      <thead><tr><th>E-mail</th><th>Nome</th><th>Status</th><th>Idioma</th><th>Interesses</th><th>Inscrição</th><th>Consentimento</th><th></th></tr></thead>
+      <tbody>
+        {list.results.map((s: any) => (
+          <tr>
+            <td class="mono">{s.email}</td>
+            <td>{s.name || "—"}</td>
+            <td><span class={`pill pill--${s.status}`}>{STATUS_PT[s.status]}</span></td>
+            <td><span class="pill pill--lang">{s.locale.toUpperCase()}</span></td>
+            <td class="mono">{s.interests || "todos"}</td>
+            <td class="mono">{utcToBrtInput(s.created_at).replace("T", " ")}</td>
+            <td class="mono" title={s.consent_text}>{s.consent_at ? utcToBrtInput(s.consent_at).replace("T", " ") : "—"}</td>
+            <td style="white-space:nowrap">
+              <form method="post" style="display:inline-flex;gap:.3rem">
+                <input type="hidden" name="id" value={s.id} />
+                {s.status !== "unsubscribed" && <button class="btn btn--line btn--sm" name="_action" value="unsubscribe" data-confirm={`Cancelar a inscrição de ${s.email}?`}>descadastrar</button>}
+                <button class="btn btn--danger btn--sm" name="_action" value="delete" data-confirm={`Excluir definitivamente ${s.email}? (pedido LGPD)`}>excluir</button>
+              </form>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  ) : <p class="adm-note adm-note--info">Nenhum inscrito{q || status || interest ? " com esses filtros" : " ainda"}.</p>}
+</Admin>

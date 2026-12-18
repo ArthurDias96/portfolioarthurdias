@@ -1,0 +1,36 @@
+---
+import Base from "~/layouts/Base.astro";
+import { localizePath, useT, type Locale } from "~/i18n";
+
+const locale = Astro.locals.locale as Locale;
+const t = useT(locale);
+Astro.response.status = 404;
+const path = Astro.url.pathname;
+---
+<Base title={t("404.title")} noindex>
+  <section class="page nf">
+    <pre class="nf__log mono" aria-hidden="true">{`$ curl -I ${path}
+HTTP/2 404
+x-arthur: ${locale === "en" ? "checked twice, not here" : "procurei duas vezes, não está aqui"}`}</pre>
+    <h1 class="nf__code">404</h1>
+    <div class="nf__text">
+      <h2 class="h3">{t("404.title")}</h2>
+      <p>{t("404.body")}</p>
+      <div class="nf__actions">
+        <a class="btn btn--solid" href={localizePath("/", locale)}>{t("404.back")}</a>
+        <button type="button" class="btn btn--line" data-palette-open>{t("nav.search")} <kbd data-mod-key>Ctrl K</kbd></button>
+      </div>
+    </div>
+  </section>
+</Base>
+<style>
+  .nf { padding-block: clamp(3rem, 8vw, 6rem) var(--s-8); display: grid; grid-template-columns: auto 1fr; gap: var(--s-6) var(--s-8); align-items: end; }
+  .nf__log { grid-column: 1 / -1; font-size: 0.78rem; color: var(--muted); white-space: pre-wrap; border-left: 2px solid var(--signal); padding-left: 1rem; }
+  .nf__code {
+    font-size: clamp(7rem, 4rem + 18vw, 20rem); font-weight: 880; font-stretch: 62%; line-height: 0.8; letter-spacing: -0.04em;
+    color: transparent; -webkit-text-stroke: 1.5px var(--ink);
+  }
+  .nf__text p { margin-top: var(--s-4); font-family: var(--font-serif); font-size: var(--step-1); color: var(--ink-2); max-width: 40ch; }
+  .nf__actions { display: flex; gap: 0.6rem; margin-top: var(--s-6); flex-wrap: wrap; }
+  @media (max-width: 760px) { .nf { grid-template-columns: 1fr; } }
+</style>

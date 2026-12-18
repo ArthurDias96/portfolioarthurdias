@@ -1,0 +1,10 @@
+{
+  "//": "Scripts do navegador: tipos do DOM, sem os tipos do runtime do Workers.",
+  "extends": "astro/tsconfigs/strict",
+  "include": ["./**/*.ts"],
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": [],
+    "noEmit": true
+  }
+}

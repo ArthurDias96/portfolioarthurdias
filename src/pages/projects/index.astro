@@ -1,0 +1,13 @@
+---
+import Base from "~/layouts/Base.astro";
+import PageHead from "~/components/PageHead.astro";
+import ProjectIndex from "~/components/ProjectIndex.astro";
+import { useT, type Locale } from "~/i18n";
+
+const t = useT(Astro.locals.locale as Locale);
+const filtered = [...Astro.url.searchParams.keys()].length > 0;
+---
+<Base title={t("projects.title")} description={t("projects.lede")} noindex={filtered}>
+  <PageHead title={t("projects.title")} lede={t("projects.lede")} note={t("nav.projects")} noteSub="case studies" />
+  <section class="page"><ProjectIndex kind="case" emptyText={t("projects.empty")} /></section>
+</Base>

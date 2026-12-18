@@ -1,0 +1,103 @@
+---
+/** Biblioteca de mídia: arquivos no R2 (binding MEDIA), índice na tabela `media`. */
+import Admin from "~/layouts/Admin.astro";
+import { env } from "cloudflare:workers";
+import { db } from "~/lib/db";
+import { slugify } from "~/lib/markdown";
+
+const MAX = 10 * 1024 * 1024;
+const TYPES: Record<string, string> = {
+  "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/avif": "avif",
+  "image/gif": "gif", "image/svg+xml": "svg", "application/pdf": "pdf",
+};
+let flash = "";
+let error = "";
+
+if (Astro.request.method === "POST" && env.MEDIA) {
+  const form = await Astro.request.formData();
+  const action = String(form.get("_action") ?? "upload");
+  if (action === "upload") {
+    const files = form.getAll("files").filter((f): f is File => f instanceof File && f.size > 0);
+    const done: string[] = [];
+    for (const file of files) {
+      const ext = TYPES[file.type];
+      if (!ext) { error = `${file.name}: tipo não aceito (${file.type || "desconhecido"}).`; continue; }
+      if (file.size > MAX) { error = `${file.name}: acima de 10 MB.`; continue; }
+      const base = slugify(file.name.replace(/\.[^.]+$/, "")).slice(0, 60) || "arquivo";
+      const d = new Date();
+      const key = `${d.getUTCFullYear()}/${String(d.getUTCMonth() + 1).padStart(2, "0")}/${base}-${crypto.randomUUID().slice(0, 8)}.${ext}`;
+      await env.MEDIA.put(key, file.stream(), { httpMetadata: { contentType: file.type, cacheControl: "public, max-age=31536000, immutable" } });
+      await db().prepare("INSERT INTO media (key, name, mime, size, alt) VALUES (?, ?, ?, ?, ?)")
+        .bind(key, file.name.slice(0, 200), file.type, file.size, String(form.get("alt") ?? "").slice(0, 300)).run();
+      done.push(file.name);
+    }
+    if (done.length) flash = `Enviado: ${done.join(", ")}.`;
+  } else if (action === "alt") {
+    await db().prepare("UPDATE media SET alt = ? WHERE id = ?").bind(String(form.get("alt") ?? "").slice(0, 300), Number(form.get("id"))).run();
+    flash = "Texto alternativo salvo.";
+  } else if (action === "delete") {
+    const row = await db().prepare("SELECT key FROM media WHERE id = ?").bind(Number(form.get("id"))).first<{ key: string }>();
+    if (row) {
+      await env.MEDIA.delete(row.key);
+      await db().prepare("DELETE FROM media WHERE id = ?").bind(Number(form.get("id"))).run();
+      flash = "Arquivo excluído. Links para ele deixam de funcionar.";
+    }
+  }
+}
+
+const { results } = await db().prepare("SELECT * FROM media ORDER BY created_at DESC LIMIT 200").all<any>();
+const size = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`);
+---
+<Admin title="Mídia" section="media">
+  <header class="adm-head">
+    <div><p class="crumb">painel / mídia</p><h1>Mídia</h1></div>
+  </header>
+
+  {!env.MEDIA ? (
+    <p class="adm-note">O bucket R2 não está ligado ao Worker. Crie o bucket <code>portfolio-media</code> e mantenha o binding <code>MEDIA</code> no wrangler.jsonc (docs/DEPLOY.md).</p>
+  ) : (
+    <>
+      {flash && <p class="adm-note adm-note--ok">{flash}</p>}
+      {error && <p class="adm-note">{error}</p>}
+      <form method="post" enctype="multipart/form-data" class="adm-form" style="margin-bottom:2rem">
+        <div class="field">
+          <label for="files">Arquivos (imagens ou PDF, até 10 MB)</label>
+          <input class="input" id="files" type="file" name="files" multiple required accept={Object.keys(TYPES).join(",")} style="padding-top:.45rem" />
+        </div>
+        <div class="field">
+          <label for="alt">Texto alternativo</label>
+          <input class="input" id="alt" name="alt" maxlength="300" placeholder="Descreva a imagem" />
+        </div>
+        <div><button class="btn btn--solid btn--sm" name="_action" value="upload">Enviar</button></div>
+      </form>
+
+      {results.length ? (
+        <div class="media-grid">
+          {results.map((m: any) => {
+            const url = `/media/${m.key}`;
+            return (
+              <div class="media-item">
+                <a class="thumb" href={url} target="_blank" rel="noopener">
+                  {m.mime.startsWith("image/") && m.mime !== "image/svg+xml" ? <img src={url} alt={m.alt} loading="lazy" /> : <span>{m.mime.split("/")[1]}</span>}
+                </a>
+                <div class="info">
+                  <span title={m.name} style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{m.name}</span>
+                  <span style="color:var(--faint);font-family:var(--font-mono)">{size(m.size)}</span>
+                  <button type="button" class="btn btn--line btn--sm" data-copy-text={url}>copiar URL</button>
+                  <form method="post" style="display:grid;gap:.3rem">
+                    <input type="hidden" name="id" value={m.id} />
+                    <input name="alt" value={m.alt} placeholder="alt" aria-label="Texto alternativo" />
+                    <div style="display:flex;gap:.3rem">
+                      <button class="btn btn--line btn--sm" name="_action" value="alt">salvar alt</button>
+                      <button class="btn btn--danger btn--sm" name="_action" value="delete" data-confirm="Excluir o arquivo do R2?">excluir</button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : <p class="help">Nenhum arquivo enviado.</p>}
+    </>
+  )}
+</Admin>

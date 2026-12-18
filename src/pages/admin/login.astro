@@ -1,0 +1,54 @@
+---
+import Admin from "~/layouts/Admin.astro";
+import { env } from "cloudflare:workers";
+import { authConfigured, createSession } from "~/lib/auth";
+import { verifyPassword } from "~/lib/crypto";
+import { rateLimit } from "~/lib/guard";
+import { clientIp } from "~/lib/http";
+
+const secure = Astro.url.protocol === "https:";
+const nextRaw = Astro.url.searchParams.get("next") ?? "/admin";
+const next = nextRaw.startsWith("/admin") && !nextRaw.startsWith("//") ? nextRaw : "/admin";
+if (Astro.locals.isAdmin) return Astro.redirect(next, 303);
+
+let error = "";
+if (Astro.request.method === "POST") {
+  if (!authConfigured()) {
+    error = "Painel não configurado.";
+  } else if (!(await rateLimit("login", clientIp(Astro.request), 5, 900))) {
+    error = "Muitas tentativas. Tente de novo em 15 minutos.";
+  } else {
+    const form = await Astro.request.formData();
+    const password = String(form.get("password") ?? "");
+    if (password && (await verifyPassword(password, env.ADMIN_PASSWORD_HASH!))) {
+      await createSession(Astro.cookies, secure);
+      return Astro.redirect(next, 303);
+    }
+    error = "Senha incorreta.";
+    Astro.response.status = 401;
+  }
+}
+---
+<Admin title="Entrar">
+  <div class="adm-login">
+    <form method="post">
+      <h1>Painel</h1>
+      {authConfigured() ? (
+        <>
+          <p>arthur dias / acesso restrito</p>
+          <div class="field">
+            <label for="pw">Senha</label>
+            <input class="input" id="pw" name="password" type="password" autocomplete="current-password" required autofocus />
+          </div>
+          {error && <p class="form-msg" data-state="error" role="alert">{error}</p>}
+          <button class="btn btn--solid" type="submit">Entrar</button>
+        </>
+      ) : (
+        <p>
+          O painel ainda não foi configurado. Defina os segredos <code>ADMIN_PASSWORD_HASH</code> e
+          <code>SESSION_SECRET</code> (veja docs/DEPLOY.md).
+        </p>
+      )}
+    </form>
+  </div>
+</Admin>

@@ -1,0 +1,12 @@
+# Copie para .dev.vars (não versionado). Gere o hash com: npm run hash-password -- "sua senha"
+ADMIN_PASSWORD_HASH=
+# 64 caracteres hex: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+SESSION_SECRET=
+SITE_URL=http://localhost:4321
+
+# Opcionais
+RESEND_API_KEY=
+RESEND_WEBHOOK_SECRET=
+TURNSTILE_SECRET=
+GITHUB_TOKEN=
+ANTHROPIC_API_KEY=
