@@ -8,12 +8,12 @@
   "observability": { "enabled": true },
 
   // Banco único: conteúdo do CMS, newsletter, mensagens.
-  // Crie com: npx wrangler d1 create portfolio  — e cole o database_id abaixo.
+  // Criado em 2026-12-18 (npx wrangler d1 create portfolio).
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "portfolio",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "d6f7bf38-2518-4690-9295-f98044f4231b",
       "migrations_dir": "migrations"
     }
   ],
